@@ -1,6 +1,6 @@
 # 설계 제안: Orca 위임 흐름 자동화
 
-- 상태: 결정됨(2026-11-29, 저장소 소유자 승인). 단계별 구현 중: 1단계 `delegate finish` 구현
+- 상태: 결정됨(2026-11-29, 저장소 소유자 승인). 단계별 구현 중: 1단계 `delegate finish`, 2단계 `delegate start` 구현
 - 작성일: 2026-11-29
 - 관련 문서: [Runtime Adapter의 Orca 계획 및 수집](../runtime-adapters.md#orca-계획-및-수집), [보안 모델의 Orca 계획·수집 경계](../security-model.md#orca-계획수집-경계)
 
@@ -83,7 +83,7 @@ Orca 1.4.281에서 확인한 사실은 다음과 같습니다.
 
 `delegate start`는 Task마다 개인 실행 기록을 남깁니다.
 
-- 위치: 개인 설정 디렉터리의 `runs/<task_id>/`(0700/0600, 저장소 밖). 계획 파일 세 개와 `run.json`(dispatchId, Orca taskId, Workspace selector, 시작 시각, 상태)을 둡니다.
+- 위치: 개인 설정 디렉터리의 `runs/<task_id>/`(0700/0600, 저장소 밖). 계획 파일 세 개와 `start.json`(상태, dispatchId, Orca taskId, 시작 시각), 마무리 뒤 `finish.json`을 둡니다. 구현에서는 덮어쓰기를 피하려고 처음 설계의 `run.json` 하나 대신 시작과 마무리를 별도 파일로 남깁니다.
 - Workspace 경로 같은 개인 위치 정보가 들어가므로 저장소나 오버레이에 기록하지 않습니다.
 - 같은 `task_id`로 다시 시작하면 거부합니다. 재시도는 새 `task_id`를 씁니다(기존 `TaskRetryState` 규칙 유지).
 
