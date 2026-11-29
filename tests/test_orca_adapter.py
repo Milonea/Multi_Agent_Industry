@@ -97,9 +97,12 @@ class OrcaTests(unittest.TestCase):
         self.args.output_dir = str(self.root / 'output')
         output = plan(self.args)
         self.assertEqual(json.loads((self.root / 'output/dispatch-plan.json').read_text(encoding='utf-8')), output)
-        self.assertEqual((self.root / 'output').stat().st_mode & 0o777, 0o700)
-        for path in (self.root / 'output').iterdir():
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual({p.name for p in (self.root / 'output').iterdir()},
+                         {'dispatch-plan.json', 'delegation-request.json', 'task-spec.txt'})
+        if os.name == 'posix':  # POSIX mode bits; Windows has no equivalent
+            self.assertEqual((self.root / 'output').stat().st_mode & 0o777, 0o700)
+            for path in (self.root / 'output').iterdir():
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_mapping(self):
         request = plan(self.args)['request']
