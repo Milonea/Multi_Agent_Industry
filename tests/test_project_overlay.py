@@ -145,6 +145,13 @@ class ProjectOverlayValidationTests(unittest.TestCase):
 
     def test_example_file_is_valid_and_synthetic(self) -> None:
         raw = json.loads((ROOT / ".agents" / "project-overlay.personal.example.json").read_text(encoding="utf-8"))
+        if os.name == "nt":
+            # The example uses POSIX placeholders; Windows absolute paths need a drive.
+            for project in raw["projects"].values():
+                if "path" in project:
+                    project["path"] = os.path.abspath(project["path"])
+                if "worktree_roots" in project:
+                    project["worktree_roots"] = [os.path.abspath(root) for root in project["worktree_roots"]]
         parsed = ProjectOverlay.from_dict(raw, registry=self.registry)
         self.assertTrue(all(project_id.startswith("sample-") for project_id in parsed.projects))
         self.assertEqual(parsed.counts(), {"active": 1, "hold": 1, "inventory_only": 1})

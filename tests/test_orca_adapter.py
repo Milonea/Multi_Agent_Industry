@@ -26,7 +26,7 @@ class OrcaTests(unittest.TestCase):
                         'constraints': ['Synthetic scope only'], 'validation': [['python3', '-V']],
                         'runtime': {'provider': 'orca', 'agent': 'codex', 'workspace': 'new-top-level'}}
         self.objective = self.root / 'objective.txt'
-        self.objective.write_text('Inspect synthetic fixtures')
+        self.objective.write_text('Inspect synthetic fixtures', encoding='utf-8')
         self.args = argparse.Namespace(project='sample-project', role='implementer', agent=None,
             objective_file=str(self.objective), task_id='20261128-sample-task', output_dir=None, orca_repo_id=None)
         self.env = patch.dict(os.environ, {'MULTI_AGENT_INDUSTRY_PROJECT_OVERLAY': str(self.overlay),
@@ -36,7 +36,7 @@ class OrcaTests(unittest.TestCase):
         self.save()
 
     def save(self):
-        self.overlay.write_text(json.dumps({'schema_version': '1.0', 'scope': 'personal', 'projects': {'sample-project': self.project}}))
+        self.overlay.write_text(json.dumps({'schema_version': '1.0', 'scope': 'personal', 'projects': {'sample-project': self.project}}), encoding='utf-8')
         self.overlay.chmod(0o600)
 
     def test_plan(self):
@@ -96,7 +96,7 @@ class OrcaTests(unittest.TestCase):
             plan(self.args)
         self.args.output_dir = str(self.root / 'output')
         output = plan(self.args)
-        self.assertEqual(json.loads((self.root / 'output/dispatch-plan.json').read_text()), output)
+        self.assertEqual(json.loads((self.root / 'output/dispatch-plan.json').read_text(encoding='utf-8')), output)
         self.assertEqual((self.root / 'output').stat().st_mode & 0o777, 0o700)
         for path in (self.root / 'output').iterdir():
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -127,7 +127,7 @@ class OrcaTests(unittest.TestCase):
                 self.assertEqual(result['result']['status'], expected)
                 self.assertEqual(result['accepted'], accepted)
         path = self.root / 'oversized.json'
-        path.write_text(json.dumps('x' * 1_999_999))
+        path.write_text(json.dumps('x' * 1_999_999), encoding='utf-8')
         self.assertEqual(path.stat().st_size, 2_000_001)
         with self.assertRaises(ValueError):
             read_json(path)
@@ -150,7 +150,7 @@ class OrcaTests(unittest.TestCase):
                     self.assertEqual(handle(event)['decision'], 'block')
 
     def test_report_contract_example_and_local_check(self):
-        schema = json.loads((Path.cwd() / '.agents/contracts/delegation-result.schema.json').read_text())
+        schema = json.loads((Path.cwd() / '.agents/contracts/delegation-result.schema.json').read_text(encoding='utf-8'))
         output = plan(self.args)
         spec = output['spec']
         report_section = spec.split('\n\nReport\n', 1)[1]
@@ -195,14 +195,14 @@ class OrcaTests(unittest.TestCase):
         command = shlex.split(report_section.split('```sh\n', 1)[1].split('\n```', 1)[0])
         report_file = self.root / 'sample-report.json'
         command[-1] = str(report_file)
-        report_file.write_text(json.dumps(example))
+        report_file.write_text(json.dumps(example), encoding='utf-8')
         self.assertEqual(subprocess.run(command, capture_output=True).returncode, 0)
         request_file, receipt_file = self.root / 'sample-request.json', self.root / 'sample-receipt.json'
-        request_file.write_text(json.dumps(output['request']))
-        receipt_file.write_text(json.dumps(receipt))
+        request_file.write_text(json.dumps(output['request']), encoding='utf-8')
+        receipt_file.write_text(json.dumps(receipt), encoding='utf-8')
         ingested = subprocess.run([sys.executable, '-m', 'agent_runtime', 'ingest-orca-result',
             '--request', str(request_file), '--worker-done', str(receipt_file), '--report', str(report_file)],
-            capture_output=True, text=True, check=True)
+            capture_output=True, text=True, check=True, encoding='utf-8')
         self.assertTrue(json.loads(ingested.stdout)['accepted'])
         optional = dict(example, task_retry=output['request']['task_retry'])
         validate(optional, 'result')
@@ -211,11 +211,11 @@ class OrcaTests(unittest.TestCase):
         del missing['agent_id']
         for optimize in ('', '1'):
             env = dict(os.environ, PYTHONOPTIMIZE=optimize)
-            report_file.write_text(json.dumps(optional))
+            report_file.write_text(json.dumps(optional), encoding='utf-8')
             self.assertEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
             for invalid, diagnostic in ((missing, 'agent_id'), (dict(example, student_id='sample-extra'), 'student_id'), ([], 'missing=')):
-                report_file.write_text(json.dumps(invalid))
-                checked = subprocess.run(command, env=env, capture_output=True, text=True)
+                report_file.write_text(json.dumps(invalid), encoding='utf-8')
+                checked = subprocess.run(command, env=env, capture_output=True, text=True, encoding='utf-8')
                 self.assertNotEqual(checked.returncode, 0)
                 self.assertIn('missing=', checked.stderr)
                 self.assertIn('extra=', checked.stderr)
@@ -231,18 +231,18 @@ class OrcaTests(unittest.TestCase):
         result = map_result(output['request'], receipt, load_registry(), extra)
         self.assertFalse(result['valid_report'])
         self.assertFalse(result['accepted'])
-        report_file.write_text(json.dumps(extra))
+        report_file.write_text(json.dumps(extra), encoding='utf-8')
         self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
     def test_report_contract_is_derived_at_runtime(self):
         from agent_runtime.orca_dispatch import _report_section
-        schema = json.loads((Path.cwd() / '.agents/contracts/delegation-result.schema.json').read_text())
+        schema = json.loads((Path.cwd() / '.agents/contracts/delegation-result.schema.json').read_text(encoding='utf-8'))
         schema['required'].append('sample_new_field')
         schema['properties']['sample_new_field'] = {}
         schema['properties']['status']['enum'].append('sample_status')
         path = self.root / '.agents/contracts/delegation-result.schema.json'
         path.parent.mkdir(parents=True)
-        path.write_text(json.dumps(schema))
+        path.write_text(json.dumps(schema), encoding='utf-8')
         request = plan(self.args)['request']
         with patch('agent_runtime.orca_dispatch.ROOT', self.root):
             section = _report_section(request)
@@ -278,7 +278,7 @@ class OrcaTests(unittest.TestCase):
         # Set a limit explicitly so this test also works when the host disables it.
         payload = self.root / 'integer.json'
         text = '9' * 5000
-        payload.write_text(text)
+        payload.write_text(text, encoding='utf-8')
         command = [sys.executable, '-c',
             'import sys; from agent_runtime.cli import main; '
             'sys.set_int_max_str_digits(4300); '
@@ -286,7 +286,7 @@ class OrcaTests(unittest.TestCase):
             'ingest-orca-result', '--request', str(payload), '--worker-done', str(payload)]
         if not hasattr(sys, 'set_int_max_str_digits'):
             self.skipTest('host Python has no integer conversion limit')
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8')
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stderr.strip(), 'Command refused: input could not be read as JSON')
         self.assertNotIn(str(self.root), result.stderr)
@@ -301,10 +301,10 @@ class OrcaTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requested role'):
             plan(self.args)
         self.args.agent = None
-        self.objective.write_text('x' * 2_000_001)
+        self.objective.write_text('x' * 2_000_001, encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'objective exceeds'):
             plan(self.args)
-        self.objective.write_text('Synthetic objective')
+        self.objective.write_text('Synthetic objective', encoding='utf-8')
         self.project.update(path=str(self.root / 'sample-project'),
                             repository='sample-owner/sample-repository',
                             worktree_roots=[str(self.root / 'sample-worktrees')])
@@ -322,7 +322,7 @@ class OrcaTests(unittest.TestCase):
                 'identity_data': {'display_name': 'sample-private-identity'},
                 'source': {'project': 'sample-private-source', 'records': [
                     {'path': 'sample-private-record.json', 'record_id': 'sample-record', 'sha256': 'a' * 64}]}}},
-            'default_profile_id': 'sample-profile', 'assignments': {'agents': {}, 'roles': {}}}))
+            'default_profile_id': 'sample-profile', 'assignments': {'agents': {}, 'roles': {}}}), encoding='utf-8')
         personal.chmod(0o600)
         spec = plan(self.args)['spec']
         self.assertIn('Synthetic concise style', spec)
@@ -340,14 +340,14 @@ class OrcaTests(unittest.TestCase):
         command = [sys.executable, '-m', 'agent_runtime', 'ingest-orca-result',
                    '--request', str(request), '--worker-done', str(receipt), '--report', str(report)]
         for bad_field in ('stopReason', 'outcome', 'request-depth', 'receipt-depth', 'report-depth'):
-            request.write_text(json.dumps(good_request))
-            receipt.write_text(json.dumps(good_receipt))
-            report.write_text('{}')
+            request.write_text(json.dumps(good_request), encoding='utf-8')
+            receipt.write_text(json.dumps(good_receipt), encoding='utf-8')
+            report.write_text('{}', encoding='utf-8')
             if bad_field.endswith('-depth'):
-                {'request-depth': request, 'receipt-depth': receipt, 'report-depth': report}[bad_field].write_text('[' * 10000)
+                {'request-depth': request, 'receipt-depth': receipt, 'report-depth': report}[bad_field].write_text('[' * 10000, encoding='utf-8')
             else:
-                receipt.write_text(json.dumps(dict(good_receipt, **{bad_field: []})))
-            result = subprocess.run(command, capture_output=True, text=True)
+                receipt.write_text(json.dumps(dict(good_receipt, **{bad_field: []})), encoding='utf-8')
+            result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8')
             self.assertNotIn('Traceback', result.stderr)
             self.assertNotIn(str(self.root), result.stderr)
             self.assertNotIn(str(Path.cwd()), result.stderr)

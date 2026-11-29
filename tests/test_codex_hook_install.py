@@ -14,6 +14,7 @@ from agent_runtime.codex_hook_install import (
 OTHER_GROUP = {"hooks": [{"type": "command", "command": "echo other", "timeout": 5}]}
 
 
+@unittest.skipIf(os.name == "nt", "install-codex-hook supports macOS and Linux only")
 class CodexHookInstallTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -26,7 +27,7 @@ class CodexHookInstallTests(unittest.TestCase):
         return plan_install(codex_home=self.codex_home, config_dir=self.config_dir, **kwargs)
 
     def hooks(self):
-        return json.loads((self.codex_home / "hooks.json").read_text())
+        return json.loads((self.codex_home / "hooks.json").read_text(encoding='utf-8'))
 
     def test_fresh_install_is_private_and_idempotent(self):
         result = apply_install(self.plan())
@@ -34,7 +35,7 @@ class CodexHookInstallTests(unittest.TestCase):
         wrapper = self.config_dir / "tools" / "global_route_hook.py"
         self.assertEqual(wrapper.stat().st_mode & 0o777, 0o600)
         self.assertEqual(wrapper.parent.stat().st_mode & 0o777, 0o700)
-        self.assertIn(f"INSTALLED_ROOT = {json.dumps(str(ROOT))}", wrapper.read_text())
+        self.assertIn(f"INSTALLED_ROOT = {json.dumps(str(ROOT))}", wrapper.read_text(encoding='utf-8'))
         groups = self.hooks()["hooks"]["UserPromptSubmit"]
         self.assertEqual(groups, [{"hooks": [{"type": "command", "command": f'python3 "{wrapper}"',
                                               "timeout": 10, "statusMessage": STATUS_MESSAGE}]}])
@@ -46,7 +47,7 @@ class CodexHookInstallTests(unittest.TestCase):
     def test_appends_after_existing_groups_and_backs_up(self):
         self.codex_home.mkdir()
         original = {"hooks": {"UserPromptSubmit": [OTHER_GROUP], "Stop": [OTHER_GROUP]}, "extra": True}
-        (self.codex_home / "hooks.json").write_text(json.dumps(original))
+        (self.codex_home / "hooks.json").write_text(json.dumps(original), encoding='utf-8')
         (self.codex_home / "hooks.json").chmod(0o644)
         apply_install(self.plan())
         data = self.hooks()
@@ -57,16 +58,16 @@ class CodexHookInstallTests(unittest.TestCase):
         self.assertEqual((self.codex_home / "hooks.json").stat().st_mode & 0o777, 0o644)
         backups = list(self.codex_home.glob("hooks.json.mai-backup-*"))
         self.assertEqual(len(backups), 1)
-        self.assertEqual(json.loads(backups[0].read_text()), original)
+        self.assertEqual(json.loads(backups[0].read_text(encoding='utf-8')), original)
 
     def test_existing_registration_only_refreshes_wrapper(self):
         wrapper = self.config_dir / "tools" / "global_route_hook.py"
         wrapper.parent.mkdir(parents=True)
-        wrapper.write_text("# stale copy\n")
+        wrapper.write_text("# stale copy\n", encoding='utf-8')
         self.codex_home.mkdir()
         # A differently quoted command that runs the same wrapper counts as registered.
         group = {"hooks": [{"type": "command", "command": f"python3 '{wrapper}'"}]}
-        (self.codex_home / "hooks.json").write_text(json.dumps({"hooks": {"UserPromptSubmit": [group]}}))
+        (self.codex_home / "hooks.json").write_text(json.dumps({"hooks": {"UserPromptSubmit": [group]}}), encoding='utf-8')
         plan = self.plan()
         self.assertTrue(plan.hook_registered)
         self.assertFalse(plan.wrapper_current)
@@ -78,7 +79,7 @@ class CodexHookInstallTests(unittest.TestCase):
         hooks_path = self.codex_home / "hooks.json"
         for text in ("not json", "[]", '{"hooks": []}', '{"hooks": {"UserPromptSubmit": {}}}',
                      '{"hooks": {"UserPromptSubmit": [{"hooks": {}}]}}'):
-            hooks_path.write_text(text)
+            hooks_path.write_text(text, encoding='utf-8')
             with self.assertRaises(HookInstallError):
                 self.plan()
         hooks_path.unlink()
@@ -96,7 +97,7 @@ class CodexHookInstallTests(unittest.TestCase):
         event = {"hook_event_name": "UserPromptSubmit", "session_id": "synthetic-session-001",
                  "cwd": str(cwd), "prompt": "synthetic prompt"}
         return subprocess.run([sys.executable, str(wrapper)], input=json.dumps(event), capture_output=True,
-                              text=True, env=env, timeout=30, check=False)
+                              text=True, env=env, timeout=30, check=False, encoding='utf-8')
 
     def test_installed_wrapper_behaviour(self):
         apply_install(self.plan())
@@ -114,10 +115,20 @@ class CodexHookInstallTests(unittest.TestCase):
     def test_cli_check_reports_status(self):
         command = [sys.executable, "-m", "agent_runtime", "install-codex-hook", "--codex-home", str(self.codex_home), "--check"]
         env = dict(os.environ, HOME=str(self.root), XDG_CONFIG_HOME=str(self.config_dir))
-        result = subprocess.run(command, capture_output=True, text=True, cwd=ROOT, env=env, check=False)
+        result = subprocess.run(command, capture_output=True, text=True, cwd=ROOT, env=env, check=False, encoding='utf-8')
         self.assertEqual(result.returncode, 1)
         self.assertEqual(json.loads(result.stdout), {"wrapper_current": False, "hook_registered": False})
         self.assertFalse((self.codex_home / "hooks.json").exists())
+
+
+@unittest.skipUnless(os.name == "nt", "Windows refusal path")
+class CodexHookInstallWindowsTests(unittest.TestCase):
+    def test_windows_is_refused_without_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(HookInstallError, "macOS and Linux only"):
+                plan_install(codex_home=root / "codex", config_dir=root / "config")
+            self.assertEqual(list(root.iterdir()), [])
 
 
 if __name__ == "__main__":

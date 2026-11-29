@@ -344,7 +344,9 @@ class PersonaLayersTests(unittest.TestCase):
             path = Path(directory) / "persona-settings.json"
             path.write_text(json.dumps({"bad": "settings"}), encoding="utf-8")
             path.chmod(0o644)
-            with self.assertRaisesRegex(PersonaSettingsError, "owner-only"):
+            # Windows has no POSIX mode bits; the invalid content is still refused there.
+            expected = "owner-only" if os.name == "posix" else "could not be validated"
+            with self.assertRaisesRegex(PersonaSettingsError, expected):
                 load_persona_layers(
                     self.registry,
                     global_path=ROOT / ".agents/persona-settings.json",

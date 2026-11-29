@@ -618,13 +618,15 @@ class ErrorPrivacyTests(unittest.TestCase):
 
     def test_merge_collision_message_has_no_project_ids_or_paths(self) -> None:
         secret_id, secret_path, _ = self.SECRETS
+        secret_path = os.path.abspath(secret_path)  # drive-qualified on Windows
         parsed = ProjectOverlay.from_dict(
-            overlay({secret_id: active(secret_path), "sample-other": active(secret_path + "/")}),
+            overlay({secret_id: active(secret_path), "sample-other": active(secret_path + os.sep)}),
             registry=self.registry,
         )
         with self.assertRaises(ProjectOverlayError) as error:
             apply_project_overlay(self.registry, parsed, base_dir=ROOT)
         self.assert_no_secret(str(error.exception))
+        self.assertNotIn(secret_path, str(error.exception))
 
     def test_registry_route_errors_do_not_echo_project_ids(self) -> None:
         raw = json.loads((ROOT / ".agents" / "registry.json").read_text(encoding="utf-8"))

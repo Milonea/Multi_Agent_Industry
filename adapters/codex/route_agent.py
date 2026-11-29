@@ -124,7 +124,14 @@ class HookError(ValueError):
 
 
 def _emit(value: dict[str, Any]) -> None:
-    sys.stdout.write(json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n")
+    # Codex reads hook output as UTF-8; never depend on the locale encoding (cp1252 on Windows).
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n"
+    stream = getattr(sys.stdout, "buffer", None)
+    if stream is None:
+        sys.stdout.write(text)
+    else:
+        stream.write(text.encode("utf-8"))
+        stream.flush()
 
 
 def _blocked(reason: str) -> None:

@@ -128,7 +128,17 @@ def _initialize_project_overlay(args: argparse.Namespace) -> int:
     return 0
 
 
+def _use_utf8_output() -> None:
+    """Emit UTF-8 regardless of the locale encoding (cp1252 on Windows pipes)."""
+
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _use_utf8_output()
     parser = argparse.ArgumentParser(prog="python -m agent_runtime")
     commands = parser.add_subparsers(dest="command", required=True)
     def run(args):
