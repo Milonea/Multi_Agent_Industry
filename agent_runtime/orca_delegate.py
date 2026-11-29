@@ -606,7 +606,7 @@ def _run_state(directory: Path) -> dict:
         if finished.get("accepted") is not True:
             entry.update(state="not_accepted", attention=True,
                          reason="the result was not accepted; nothing was cleaned up",
-                         next=f"보고서를 고친 뒤 `delegate finish --task-id {task_id} --report <보고서>`로 다시 마무리")
+                         next=f"Fix the report, then run: python -m agent_runtime delegate finish --task-id {task_id} --report <report>")
         elif isinstance(cleaned, dict) or _cleanup_is_final(summary):
             entry["state"] = "done"
         elif summary.get("mode") == "keep":
