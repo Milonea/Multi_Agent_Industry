@@ -139,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
         dispatch.add_argument('--' + name, required=True)
     for name in ('agent', 'output-dir', 'orca-repo-id'):
         dispatch.add_argument('--' + name)
+    dispatch.add_argument('--runtime-agent', help='Override the project runtime agent kind (codex or claude)')
     dispatch.set_defaults(run=run)
     ingest = commands.add_parser('ingest-orca-result', help='Map a coordinator-supplied Orca receipt')
     ingest.add_argument('--request', required=True)

@@ -47,6 +47,29 @@ class OrcaTests(unittest.TestCase):
         for text in ('worktree_roots', 'repository', 'provenance', 'sha256', str(self.root)):
             self.assertNotIn(text, output['spec'] + json.dumps(output['argv']))
 
+    def test_runtime_agent_override(self):
+        default = plan(self.args)
+        self.assertEqual(default['request']['runtime_agent'], 'codex')
+        self.assertEqual(default['argv'][default['argv'].index('--agent') + 1], 'codex')
+        self.args.runtime_agent = 'claude'
+        output = plan(self.args)
+        validate(output['request'], 'request')
+        self.assertEqual(output['request']['runtime_agent'], 'claude')
+        self.assertEqual(output['argv'][output['argv'].index('--agent') + 1], 'claude')
+        self.assertIn('"runtime_agent": "claude"', output['spec'])
+        report = {k: output['request'][k] for k in ('contract_version', 'task_id', 'route_id', 'agent_id', 'runtime_agent', 'project_root', 'scope')}
+        report.update(status='completed', summary='done', changed_files=[], commands_run=['python3 -V'],
+                      validation={'passed': ['python3 -V'], 'failed': [], 'not_run': []},
+                      risks_or_side_effects=[], remaining_work=[], evidence=['test run output'])
+        receipt = {'taskId': 'sample-task', 'dispatchId': 'sample-dispatch', 'outcome': 'succeeded', 'runtime_executed': True}
+        self.assertTrue(map_result(output['request'], receipt, load_registry(), report)['valid_report'])
+        self.assertFalse(map_result(default['request'], receipt, load_registry(), report)['valid_report'])
+        for bad in ('gemini', 'Claude', ''):
+            self.args.runtime_agent = bad
+            with self.assertRaises(ValueError):
+                plan(self.args)
+        self.args.runtime_agent = None
+
     def test_refusals_and_hold_agent(self):
         for status in ('hold', 'inventory_only'):
             self.project['status'] = status
