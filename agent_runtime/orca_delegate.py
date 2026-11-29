@@ -13,7 +13,9 @@
   top-level worktree for this worker, it is a git worktree root outside the MAI
   checkout and the caller's directory, it has no uncommitted or untracked changes,
   and its HEAD has no commits missing from every remote. The checks use read-only
-  git commands. Anything uncertain keeps the worktree and reports why.
+  git commands. After the worktree is gone, also remove the branch recorded when
+  the worker started only when it is no longer checked out and its tip is on a
+  remote. Anything uncertain keeps the worktree or branch and reports why.
   `delegate cleanup --task-id` retries cleanup for a finished task.
 - `delegate status` (stage 4) lists run records with their local state, whether a
   person must look at them, and the next command. It only reads run records and,
@@ -47,6 +49,7 @@ ALLOWED_SUBCOMMANDS = {
 GIT_TIMEOUT_SECONDS = 30
 _RELEASE_DONE = {"released", "already_released", "retained"}
 _FINAL_WORKTREE_STATES = {"removed", "already_removed", "none"}
+_FINAL_INITIAL_BRANCH_STATES = {"deleted", "absent", "not_recorded"}
 ORCA_TIMEOUT_SECONDS = 30
 # Orca waits up to 60 s for the worker's agent; never time out before Orca does.
 WORKER_START_TIMEOUT_SECONDS = 150
@@ -171,20 +174,123 @@ def created_worktree_path(record: dict) -> Path | None:
     return None
 
 
-def _git(path: Path, arguments: list[str]) -> str:
+def _run_git(prefix: list[str], arguments: list[str]) -> str:
     import shutil
     git = shutil.which("git")
     if git is None:
         raise DelegateError("git is not available for the cleanup checks")
     environment = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
     try:
-        completed = subprocess.run([git, "-C", str(path), *arguments], capture_output=True, check=False,
-                                   timeout=GIT_TIMEOUT_SECONDS, env=environment, shell=False)
+        completed = subprocess.run([git, *prefix, *arguments], capture_output=True, check=False,
+                                   timeout=GIT_TIMEOUT_SECONDS, env=environment, shell=False,
+                                   text=True, encoding="utf-8", errors="replace")
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise DelegateError("git cleanup check could not run") from exc
     if completed.returncode != 0:
         raise DelegateError("git cleanup check failed")
-    return completed.stdout.decode("utf-8", errors="replace")
+    return completed.stdout
+
+
+def _git(path: Path, arguments: list[str]) -> str:
+    return _run_git(["-C", str(path)], arguments)
+
+
+def _git_dir(path: Path, arguments: list[str]) -> str:
+    return _run_git(["--git-dir=" + str(path)], arguments)
+
+
+def _workspace_path(value) -> Path | None:
+    if not isinstance(value, str):
+        return None
+    repository, separator, location = value.partition("::")
+    path = Path(location)
+    if not repository or not separator or not location or not path.is_absolute():
+        return None
+    return path
+
+
+def _initial_branch_metadata(start_result: dict) -> dict:
+    """Read private cleanup metadata from a successful worker-start receipt."""
+
+    path = _workspace_path(start_result.get("workspace"))
+    if path is None:
+        return {}
+    try:
+        branch_lines = _git(path, ["rev-parse", "--abbrev-ref", "HEAD"]).strip().splitlines()
+        common_lines = _git(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).strip().splitlines()
+    except (DelegateError, OSError, ValueError):
+        return {}
+    if len(branch_lines) != 1 or not branch_lines[0] or branch_lines[0] == "HEAD" or len(common_lines) != 1:
+        return {}
+    common = Path(common_lines[0])
+    if not common.is_absolute():
+        return {}
+    return {"initial_branch": branch_lines[0], "git_common_dir": str(common)}
+
+
+def _initial_branch_default(start_record: dict | None) -> dict:
+    recorded = (isinstance(start_record, dict) and isinstance(start_record.get("initial_branch"), str)
+                and bool(start_record["initial_branch"]) and isinstance(start_record.get("git_common_dir"), str)
+                and bool(start_record["git_common_dir"]))
+    if not recorded:
+        return {"initial_branch": "not_recorded",
+                "initial_branch_reason": "initial branch metadata was not recorded"}
+    return {"initial_branch": "kept", "initial_branch_reason": "the worktree was not removed"}
+
+
+def _is_remote_default_branch(common: Path, branch: str) -> bool:
+    prefix = "refs/remotes/"
+    output = _git_dir(common, ["for-each-ref", "--format=%(refname)%09%(symref)", prefix])
+    for line in output.splitlines():
+        ref, separator, target = line.partition("\t")
+        if not separator or not ref.startswith(prefix) or not ref.endswith("/HEAD"):
+            continue
+        remote = ref[len(prefix):-len("/HEAD")]
+        target_prefix = prefix + remote + "/"
+        if remote and target.startswith(target_prefix) and target[len(target_prefix):] == branch:
+            return True
+    return False
+
+
+def _cleanup_initial_branch(start_record: dict | None) -> dict:
+    """Delete the recorded original branch only after proving every safety condition."""
+
+    default = _initial_branch_default(start_record)
+    if default["initial_branch"] == "not_recorded":
+        return default
+    branch = start_record["initial_branch"]
+    if branch in {"main", "master"}:
+        return {"initial_branch": "kept",
+                "initial_branch_reason": "initial branch is the repository default branch"}
+    common = Path(start_record["git_common_dir"])
+    if not common.is_absolute():
+        return {"initial_branch": "kept", "initial_branch_reason": "recorded git metadata is invalid"}
+    ref = "refs/heads/" + branch
+    try:
+        if _git_dir(common, ["check-ref-format", "--branch", branch]).strip() != branch:
+            return {"initial_branch": "kept", "initial_branch_reason": "recorded initial branch is invalid"}
+        if _is_remote_default_branch(common, branch):
+            return {"initial_branch": "kept",
+                    "initial_branch_reason": "initial branch is the repository default branch"}
+        refs = _git_dir(common, ["for-each-ref", "--format=%(refname)", ref]).splitlines()
+        if ref not in refs:
+            return {"initial_branch": "absent", "initial_branch_reason": "initial branch no longer exists"}
+        worktrees = _git_dir(common, ["worktree", "list", "--porcelain"]).splitlines()
+        if "branch " + ref in worktrees:
+            return {"initial_branch": "kept",
+                    "initial_branch_reason": "initial branch is checked out in a worktree"}
+        if _git_dir(common, ["rev-list", "--count", ref, "--not", "--remotes"]).strip() != "0":
+            return {"initial_branch": "kept",
+                    "initial_branch_reason": "initial branch has commits that are on no remote"}
+    except (DelegateError, OSError, ValueError):
+        return {"initial_branch": "kept",
+                "initial_branch_reason": "initial branch safety checks could not be completed"}
+    try:
+        _git_dir(common, ["branch", "-d", "--", branch])
+    except (DelegateError, OSError, ValueError):
+        return {"initial_branch": "kept",
+                "initial_branch_reason": "git refused to safely delete the initial branch"}
+    return {"initial_branch": "deleted", "initial_branch_reason": "initial branch was safely deleted"}
 
 
 def worktree_removal_blocker(path: Path) -> str | None:
@@ -215,10 +321,11 @@ def worktree_removal_blocker(path: Path) -> str | None:
 
 
 def cleanup(orca: Path, dispatch_id: str, record: dict, *, accepted: bool, mode: str = "auto",
-            timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
+            start_record: dict | None = None, timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
     """Release and remove only what is provably safe. Never raises; reports instead."""
 
-    summary = {"mode": mode, "released": False, "release_state": None, "worktree": "kept", "reason": None}
+    summary = {"mode": mode, "released": False, "release_state": None, "worktree": "kept", "reason": None,
+               **_initial_branch_default(start_record)}
     if mode == "keep":
         summary["reason"] = "cleanup disabled (--cleanup keep)"
         return summary
@@ -240,6 +347,7 @@ def cleanup(orca: Path, dispatch_id: str, record: dict, *, accepted: bool, mode:
             return summary
         if not path.exists() and not path.is_symlink():
             summary["worktree"] = "already_removed"
+            summary.update(_cleanup_initial_branch(start_record))
             return summary
         blocker = worktree_removal_blocker(path)
         if blocker is not None:
@@ -249,6 +357,7 @@ def cleanup(orca: Path, dispatch_id: str, record: dict, *, accepted: bool, mode:
                                           timeout=timeout)
         if returncode == 0 and payload.get("ok") is True:
             summary["worktree"] = "removed"
+            summary.update(_cleanup_initial_branch(start_record))
         else:
             summary["reason"] = "Orca did not remove the worktree"
     except DelegateError as exc:
@@ -259,7 +368,10 @@ def cleanup(orca: Path, dispatch_id: str, record: dict, *, accepted: bool, mode:
 
 
 def _cleanup_is_final(summary: dict) -> bool:
-    return summary.get("worktree") in _FINAL_WORKTREE_STATES and summary.get("release_state") in _RELEASE_DONE
+    initial_branch = summary.get("initial_branch")
+    return (summary.get("worktree") in _FINAL_WORKTREE_STATES
+            and summary.get("release_state") in _RELEASE_DONE
+            and (initial_branch is None or initial_branch in _FINAL_INITIAL_BRANCH_STATES))
 
 
 def runs_directory() -> Path:
@@ -347,7 +459,7 @@ def start(args, *, timeout: float = WORKER_START_TIMEOUT_SECONDS) -> dict:
         raise DelegateError("Orca did not start the worker" + (f" ({failure['code']})" if "code" in failure else "")
                             + "; see start.json in the run record (no automatic retry)")
     record = dict(base, state="started", dispatch_id=dispatch_id, orca_task_id=orca_task_id,
-                  run_id=_identifier(result.get("runId")))
+                  run_id=_identifier(result.get("runId")), **_initial_branch_metadata(result))
     _write_record(directory / "start.json", record)
     return {"executed": True, "task_id": args.task_id, "dispatch_id": dispatch_id, "orca_task_id": orca_task_id,
             "runtime_agent": record["runtime_agent"],
@@ -359,6 +471,7 @@ def finish(args, *, timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
     from .orca_dispatch import load_registry
 
     directory = None
+    started = None
     if getattr(args, "task_id", None):
         if args.request or args.dispatch:
             raise DelegateError("use either --task-id or --request with --dispatch")
@@ -400,7 +513,7 @@ def finish(args, *, timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
         output["reason"] = refusal
     output["orca_facts"] = {key: facts[key] for key in ("outcome", "liveness", "runtime_agent", "runtime_executed", "settled")}
     output["cleanup"] = cleanup(orca, args.dispatch, record, accepted=bool(output["accepted"]),
-                                mode=getattr(args, "cleanup", None) or "auto", timeout=timeout)
+                                mode=getattr(args, "cleanup", None) or "auto", start_record=started, timeout=timeout)
     if directory is not None:
         _write_record(directory / "finish.json", {
             "schema_version": RUN_RECORD_SCHEMA, "task_id": args.task_id, "dispatch_id": args.dispatch,
@@ -424,11 +537,12 @@ def cleanup_task(args, *, timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
     dispatch_id = finished.get("dispatch_id")
     if _ID_RE.fullmatch(dispatch_id or "") is None:
         raise DelegateError("run record has an invalid dispatch identifier")
+    started = _read_record(directory / "start.json", "run record")
     orca = resolve_orca(args.orca)
     record = run_orca(orca, ("orchestration", "worker-show"), ["--dispatch", dispatch_id, "--full"], timeout=timeout)
     if not dispatch_facts(record, dispatch_id)["settled"]:
         raise DelegateError("worker has not settled")
-    summary = cleanup(orca, dispatch_id, record, accepted=True, timeout=timeout)
+    summary = cleanup(orca, dispatch_id, record, accepted=True, start_record=started, timeout=timeout)
     if _cleanup_is_final(summary):
         _write_record(directory / "cleanup.json", {"schema_version": RUN_RECORD_SCHEMA, "task_id": args.task_id,
                                                    "dispatch_id": dispatch_id, "cleaned_at": _now(), "cleanup": summary})
@@ -468,7 +582,9 @@ def _run_state(directory: Path) -> dict:
         entry["result_status"] = finished.get("status") if isinstance(finished.get("status"), str) else None
         summary = cleaned.get("cleanup") if isinstance(cleaned, dict) else finished.get("cleanup")
         summary = summary if isinstance(summary, dict) else {}
-        entry["cleanup"] = {key: summary.get(key) for key in ("released", "worktree", "reason") if key in summary}
+        entry["cleanup"] = {key: summary.get(key) for key in
+                            ("released", "worktree", "reason", "initial_branch", "initial_branch_reason")
+                            if key in summary}
         if finished.get("accepted") is not True:
             entry.update(state="not_accepted", attention=True,
                          reason="the result was not accepted; nothing was cleaned up",
@@ -479,7 +595,8 @@ def _run_state(directory: Path) -> dict:
             entry.update(state="done_kept", reason="cleanup was disabled with --cleanup keep")
         else:
             entry.update(state="cleanup_incomplete", attention=True,
-                         reason=summary.get("reason") or "no cleanup result was recorded",
+                         reason=summary.get("reason") or summary.get("initial_branch_reason")
+                         or "no cleanup result was recorded",
                          next=f"python -m agent_runtime delegate cleanup --task-id {task_id}")
     return entry
 
