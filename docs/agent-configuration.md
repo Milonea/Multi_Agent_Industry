@@ -61,7 +61,7 @@ Schema v1.0의 최상위 필드는 `schema_version`("1.0"), `scope`("personal"),
 | `constraints` | 아니요 | 작업을 좁히는 짧은 문장 목록(최대 32개, 각 300자). Hook Context에 전달되며 권한을 부여하지 않음 |
 | `validation` | 아니요 | 검증 명령 argv 목록(예: `["python", "-m", "unittest"]`). `dispatch-plan`이 Worker spec에 넣지만 Core가 실행하지 않음 |
 | `manual_gates` | 아니요 | 수동 게이트 이름 목록. `dispatch-plan`이 별도 섹션으로 전달하며 Worker가 해제할 수 없음 |
-| `runtime` | 아니요 | `provider`("orca"), `agent`(`codex`·`claude`), 선택 `orca_project_id`, 선택 `workspace`(`new-top-level`·`existing`). `dispatch-plan`의 계획 입력이며 자체 실행 권한은 아님 |
+| `runtime` | 아니요 | `provider`("orca"), `agent`(`codex`·`claude`), 선택 `orca_project_id`, 선택 `workspace`(`new-top-level`·`existing`). `dispatch-plan`의 계획 입력이며 자체 실행 권한은 아님. `agent`는 기본값이며 `--runtime-agent`로 계획마다 바꿀 수 있음 |
 
 `permissions`, `capabilities`, `runtime_binding`, `tools`, `commands`, `routes` 같은 권한·실행 키는 위치와 관계없이 거부합니다. 예외는 Schema 필드인 `persona_assignments.roles`뿐입니다. 자유 텍스트 별칭은 지원하지 않으므로 프롬프트 속 이름으로 프로젝트를 추정하지 않습니다.
 

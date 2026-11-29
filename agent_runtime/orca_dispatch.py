@@ -9,7 +9,7 @@ from .delegation_contract import ROOT, REPORT_PLACEHOLDER, validate
 from .persona import presentation_context, presentation_policy_context
 from .persona_layers import load_persona_layers
 from .private_files import create_private_json
-from .project_overlay import load_project_overlay, apply_project_overlay
+from .project_overlay import RUNTIME_AGENT_KINDS, load_project_overlay, apply_project_overlay
 from .registry import AgentRegistry
 from .routing import resolve_route, IMPLEMENTATION_PERMISSIONS
 from portfolio_control_plane.retry import TaskRetryState
@@ -83,6 +83,13 @@ def plan(args):
     project = overlay.projects.get(args.project)
     if project is None or project.runtime is None or project.runtime.provider != 'orca':
         raise ValueError('project requires an Orca runtime block')
+    # The coordinator may start a different worker kind than the overlay default
+    # (for example during a usage limit); request, spec and argv must all agree.
+    runtime_agent = getattr(args, 'runtime_agent', None)
+    if runtime_agent is None:
+        runtime_agent = project.runtime.agent
+    if runtime_agent not in RUNTIME_AGENT_KINDS:
+        raise ValueError('unsupported runtime agent')
     decision = resolve_route(registry, project_id=args.project, requested_role=args.role, explicit_agent_id=args.agent)
     if not decision.allowed:
         raise ValueError('project rules refuse dispatch')
@@ -100,7 +107,7 @@ def plan(args):
         raise ValueError('objective exceeds size limit')
     objective = objective.decode('utf-8').strip()
     request = dict(contract_version='2.0', task_id=args.task_id, **{'from': 'root-orchestrator'},
-                   route_id=args.project, agent_id=agent.agent_id, runtime_agent=project.runtime.agent,
+                   route_id=args.project, agent_id=agent.agent_id, runtime_agent=runtime_agent,
                    project_root='.', objective=objective, scope={'include': ['Assigned objective in worker worktree'], 'exclude': ['Unrelated changes']},
                    constraints=list(project.constraints) + PROHIBITIONS, existing_changes='Inspect and preserve existing changes.',
                    task_retry=TaskRetryState(task_id=args.task_id, expected_write=bool(IMPLEMENTATION_PERMISSIONS & set(agent.permissions))).as_dict(),
@@ -120,7 +127,7 @@ def plan(args):
     private_values = [project.path, project.repository, *project.worktree_roots]
     if any(value and value in spec for value in private_values):
         raise ValueError('plan text contains private project location metadata')
-    argv = ['orca', 'orchestration', 'worker-start', '--environment', 'local', '--spec-file', 'task-spec.txt', '--agent', project.runtime.agent]
+    argv = ['orca', 'orchestration', 'worker-start', '--environment', 'local', '--spec-file', 'task-spec.txt', '--agent', runtime_agent]
     if project.runtime.workspace == 'existing':
         argv += ['--worktree', '<existing-worktree-selector>']
     else:

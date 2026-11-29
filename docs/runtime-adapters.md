@@ -6,7 +6,7 @@
 
 `python -m agent_runtime dispatch-plan --project sample-project --role implementer --objective-file objective.txt --task-id sample-task`는 요청 계약, Task spec, 제안 argv를 JSON으로 출력합니다. Orca를 호출하지 않습니다. 실행은 orchestration 스킬을 가진 Coordinator가 담당합니다. 실제 Orca Host 실행 연동은 합성 입력으로만 검증했습니다.
 
-선택 옵션은 `--agent`, `--orca-repo-id`, `--output-dir`입니다. 출력 디렉터리는 저장소 밖이어야 하며 POSIX에서 0700/0600을 적용합니다. delegation-request.json, task-spec.txt, dispatch-plan.json을 생성하며 덮어쓰지 않습니다. stdout과 저장된 계획의 argv는 동일한 실제 spec 경로를 포함합니다. 세 파일 생성은 트랜잭션이 아니므로 실패하면 일부 파일이 남을 수 있으며 새 출력 디렉터리로 재시도해야 합니다. Coordinator는 `orca project setups`로 Repo ID를 확인합니다. overlay Orca 프로젝트 ID는 Repo ID가 아닙니다. existing Workspace는 기존 Worktree selector를 채워야 합니다.
+선택 옵션은 `--agent`, `--runtime-agent`, `--orca-repo-id`, `--output-dir`입니다. `--runtime-agent`(`codex`·`claude`)는 overlay `runtime.agent` 기본값 대신 실제로 시작할 Worker 종류를 지정합니다. 사용량 한도 등으로 다른 Agent를 띄울 때 사용하며, 요청 계약의 `runtime_agent`, spec의 보고서 예제와 제안 argv의 `--agent`가 모두 같은 값으로 바뀌므로 `ingest-orca-result`의 식별자 일치 검사를 그대로 통과합니다. 계획과 다른 Agent로 Worker를 시작하면 보고서는 여전히 거부됩니다. 출력 디렉터리는 저장소 밖이어야 하며 POSIX에서 0700/0600을 적용합니다. delegation-request.json, task-spec.txt, dispatch-plan.json을 생성하며 덮어쓰지 않습니다. stdout과 저장된 계획의 argv는 동일한 실제 spec 경로를 포함합니다. 세 파일 생성은 트랜잭션이 아니므로 실패하면 일부 파일이 남을 수 있으며 새 출력 디렉터리로 재시도해야 합니다. Coordinator는 `orca project setups`로 Repo ID를 확인합니다. overlay Orca 프로젝트 ID는 Repo ID가 아닙니다. existing Workspace는 기존 Worktree selector를 채워야 합니다.
 
 `python -m agent_runtime ingest-orca-result --request delegation-request.json --worker-done worker_done.json --report delegation-result.json`는 결과와 Handoff 수락 여부를 출력합니다. reportPath는 자동으로 열지 않습니다. Orca taskId와 MAI task_id는 별도 식별자입니다. report의 식별자와 scope는 요청과 같아야 합니다.
 

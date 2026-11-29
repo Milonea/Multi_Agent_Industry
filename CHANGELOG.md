@@ -2,7 +2,7 @@
 
 ## 미출시
 
-변경 사항이 생기면 여기에 기록합니다.
+- `dispatch-plan`에 `--runtime-agent`(`codex`·`claude`) 옵션을 추가했습니다. 프로젝트 overlay의 `runtime.agent` 기본값 대신 실제로 시작할 Worker 종류를 지정하며, 요청 계약·spec 보고서 예제·제안 argv가 같은 값을 사용해 다른 Agent로 Worker를 시작해도 결과 수집이 식별자 불일치로 거부되지 않습니다. 지원하지 않는 값과 빈 값은 거부합니다.
 
 ## 0.1.0 — 2026-11-29
 
