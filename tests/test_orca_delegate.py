@@ -206,6 +206,77 @@ class DelegateFinishTests(DelegateTestBase):
 
 class DelegateStartTests(DelegateTestBase):
 
+    def prepare_refinish(self):
+        self.start_response({"ok": True, "result": {"dispatchId": "ctx_sample01", "taskId": "task_sample01"}})
+        start(self.start_args())
+        self.request = json.loads((self.run_dir() / "delegation-request.json").read_text(encoding="utf-8"))
+
+    def refinish(self, **changes):
+        values = dict(task_id="20261129-start-task", request=None, dispatch=None,
+                      report=changes["report"] if "report" in changes else self.report(),
+                      orca=str(self.orca), cleanup="keep")
+        values.update(changes)
+        return finish(argparse.Namespace(**values))
+
+    def test_rejected_report_can_be_corrected_without_overwriting_history(self):
+        self.prepare_refinish()
+        self.assertFalse(self.refinish(report=self.report(scope={"include": [], "exclude": []}))["accepted"])
+        original = (self.run_dir() / "finish.json").read_bytes()
+        self.assertTrue(self.refinish()["accepted"])
+        self.assertEqual((self.run_dir() / "finish.json").read_bytes(), original)
+        latest = json.loads((self.run_dir() / "finish-2.json").read_text(encoding="utf-8"))
+        self.assertTrue(latest["accepted"])
+        with self.assertRaisesRegex(DelegateError, "already finished"):
+            self.refinish()
+
+    def test_refinish_requires_report_and_limits_total_attempts(self):
+        self.prepare_refinish()
+        self.assertFalse(self.refinish(report=None)["accepted"])
+        with self.assertRaisesRegex(DelegateError, "--report is required"):
+            self.refinish(report=None)
+        for number in range(2, 6):
+            self.assertFalse(self.refinish(report=self.report(scope={"include": [], "exclude": []}))["accepted"])
+            self.assertTrue((self.run_dir() / f"finish-{number}.json").exists())
+        with self.assertRaisesRegex(DelegateError, "maximum finish attempts"):
+            self.refinish()
+        self.assertFalse((self.run_dir() / "finish-6.json").exists())
+
+    def test_refinish_rechecks_runtime_and_settled_state(self):
+        self.prepare_refinish()
+        self.refinish(report=None)
+        record = settled_record()
+        record["dispatch"]["status"] = "running"
+        record["projection"]["stage"]["detail"] = "working"
+        self.respond(record)
+        with self.assertRaisesRegex(DelegateError, "not settled"):
+            self.refinish()
+        self.assertFalse((self.run_dir() / "finish-2.json").exists())
+        self.respond(settled_record(agent="claude"))
+        self.assertFalse(self.refinish()["accepted"])
+
+    def test_status_and_cleanup_follow_latest_finish(self):
+        self.prepare_refinish()
+        self.refinish(report=None)
+        args = argparse.Namespace(task_id="20261129-start-task", offline=True, orca=str(self.orca))
+        rejected = status(args)["runs"][0]
+        self.assertEqual(rejected["state"], "not_accepted")
+        self.assertIn("delegate finish --task-id 20261129-start-task --report", rejected["next"])
+        with self.assertRaisesRegex(DelegateError, "not accepted"):
+            cleanup_task(args)
+        self.refinish()
+        self.assertEqual(status(args)["runs"][0]["state"], "done_kept")
+        with patch("agent_runtime.orca_delegate.cleanup", return_value={"released": True, "worktree": "none"}) as clean:
+            cleanup_task(args)
+        self.assertTrue(clean.call_args.kwargs["accepted"])
+
+    def test_refinish_runs_automatic_cleanup(self):
+        self.prepare_refinish()
+        self.refinish(report=None)
+        with patch("agent_runtime.orca_delegate.cleanup", return_value={"worktree": "none"}) as clean:
+            self.assertTrue(self.refinish(cleanup="auto")["accepted"])
+        self.assertTrue(clean.call_args.kwargs["accepted"])
+        self.assertEqual(clean.call_args.kwargs["mode"], "auto")
+
     def start_args(self, **changes):
         values = dict(project="sample-project", role="implementer", agent=None, runtime_agent=None,
                       objective_file=str(self.root / "objective.txt"), task_id="20261129-start-task",

@@ -64,6 +64,7 @@ def _report_section(request):
         'Optional schema fields may be omitted. Unknown top-level fields are forbidden (additionalProperties: false). Do not rename identity fields.',
         'Allowed status values: ' + json.dumps(statuses) + '. Select the actual outcome; never invent evidence.',
         'Replace every ' + REPORT_PLACEHOLDER + ' marker with observed values of the same type; use empty arrays when appropriate. Reports retaining the marker anywhere are invalid.',
+        'Copy every identity field and `scope` exactly as shown in the example; do not rephrase, narrow or extend them. Describe what you actually covered in `summary`, `evidence` or `remaining_work` instead.',
         'Example delegation-result JSON:', '```json', json.dumps(example, ensure_ascii=False, indent=2), '```',
         'Write the report inside your worktree under an ignored scratch path, or in a temp directory. Do not commit it.',
         'Before worker_done, run this stdlib-only key check (replace the final argument with your report file):',
