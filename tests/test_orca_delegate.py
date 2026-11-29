@@ -278,6 +278,18 @@ class DelegateStartTests(DelegateTestBase):
         record = json.loads((self.run_dir("20261129-slow-task") / "start.json").read_text(encoding="utf-8"))
         self.assertEqual(record["state"], "start_unknown")
 
+    def test_start_succeeds_when_workspace_git_metadata_is_unavailable(self):
+        missing = self.root / "missing-worktree"
+        self.start_response({"ok": True, "result": {"dispatchId": "ctx_sample01", "taskId": "task_sample01",
+                                                     "workspace": f"sample-repo::{missing}"}})
+
+        output = start(self.start_args())
+
+        self.assertTrue(output["executed"])
+        record = json.loads((self.run_dir() / "start.json").read_text(encoding="utf-8"))
+        self.assertNotIn("initial_branch", record)
+        self.assertNotIn("git_common_dir", record)
+
     def test_start_refusals_write_nothing(self):
         with self.assertRaisesRegex(DelegateError, "placeholders"):
             start(self.start_args(orca_repo_id=None))
@@ -292,12 +304,59 @@ class DelegateStartTests(DelegateTestBase):
 
 
 def git(*arguments, cwd=None):
-    subprocess.run(["git", "-c", "user.name=Sample", "-c", "user.email=sample@example.invalid",
-                    "-c", "init.defaultBranch=main", *arguments], cwd=cwd, check=True, capture_output=True)
+    return subprocess.run(["git", "-c", "user.name=Sample", "-c", "user.email=sample@example.invalid",
+                           "-c", "init.defaultBranch=main", *arguments], cwd=cwd, check=True, capture_output=True,
+                          text=True, encoding="utf-8")
 
 
 class DelegateCleanupTests(DelegateTestBase):
     """Cleanup uses real temporary git repositories and the fake Orca."""
+
+    def linked_worktree(self, name, *, local_commit=False):
+        origin = self.root / f"{name}-origin.git"
+        checkout = self.root / f"{name}-checkout"
+        worktree = self.root / f"{name}-worker"
+        branch = f"sample/{name}"
+        git("init", "--bare", str(origin))
+        git("clone", str(origin), str(checkout))
+        (checkout / "README.md").write_text("sample\n", encoding="utf-8")
+        git("add", "README.md", cwd=checkout)
+        git("commit", "-m", "sample", cwd=checkout)
+        git("push", "-u", "origin", "main", cwd=checkout)
+        git("branch", branch, cwd=checkout)
+        git("worktree", "add", str(worktree), branch, cwd=checkout)
+        if local_commit:
+            (worktree / "local.txt").write_text("local only\n", encoding="utf-8")
+            git("add", "local.txt", cwd=worktree)
+            git("commit", "-m", "local only", cwd=worktree)
+        else:
+            git("push", "-u", "origin", branch, cwd=worktree)
+        common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir",
+                          cwd=worktree).stdout.strip())
+        return checkout, worktree, branch, common
+
+    def start_for_worktree(self, task_id, worktree):
+        self.answer("orchestration-worker-start", {"ok": True, "result": {
+            "dispatchId": "ctx_sample01", "taskId": "task_sample01", "workspace": f"sample-repo::{worktree}"}})
+        output = start(argparse.Namespace(project="sample-project", role="implementer", agent=None, runtime_agent=None,
+                                          objective_file=str(self.root / "objective.txt"), task_id=task_id,
+                                          orca_repo_id="sample-repo", orca=str(self.orca), execute=True))
+        directory = self.root / "private" / "runs" / task_id
+        self.request = json.loads((directory / "delegation-request.json").read_text(encoding="utf-8"))
+        return directory, json.loads((directory / "start.json").read_text(encoding="utf-8")), output
+
+    def finish_started(self, task_id):
+        return finish(argparse.Namespace(task_id=task_id, request=None, dispatch=None, report=self.report(),
+                                         orca=str(self.orca), cleanup="auto"))
+
+    def respond_for_worktree(self, worktree):
+        record = settled_record()
+        record["worker"]["effects"][0]["id"] = f"sample-repo::{worktree}"
+        self.respond(record)
+
+    def assert_branch(self, checkout, branch, *, exists):
+        refs = git("for-each-ref", "--format=%(refname)", f"refs/heads/{branch}", cwd=checkout).stdout.splitlines()
+        self.assertEqual(f"refs/heads/{branch}" in refs, exists)
 
     def worktree(self, *, untracked=False, unpushed=False):
         origin, worktree = self.root / "origin.git", self.root / "worker-worktree"
@@ -321,12 +380,77 @@ class DelegateCleanupTests(DelegateTestBase):
         worktree = self.worktree()
         output = finish(self.args())
         self.assertEqual(output["cleanup"], {"mode": "auto", "released": True, "release_state": "released",
-                                             "worktree": "removed", "reason": None})
+                                             "worktree": "removed", "reason": None,
+                                             "initial_branch": "not_recorded",
+                                             "initial_branch_reason": "initial branch metadata was not recorded"})
         self.assertEqual(self.calls("orchestration-worker-release")[0],
                          ["orchestration", "worker-release", "--environment", "local", "--dispatch", "ctx_sample01", "--json"])
         self.assertEqual(self.calls("worktree-rm")[0], ["worktree", "rm", "--environment", "local", "--worktree",
                                                         f"path:{worktree}", "--delete-branch", "--json"])
         self.assertNotIn(str(worktree), json.dumps(output))
+
+    def test_remote_initial_branch_is_deleted_and_private_details_are_redacted(self):
+        checkout, worktree, branch, common = self.linked_worktree("remote-included")
+        task_id = "20261129-initial-remote"
+        _, start_record, start_output = self.start_for_worktree(task_id, worktree)
+        self.assertEqual((start_record["initial_branch"], Path(start_record["git_common_dir"])), (branch, common))
+        self.assertNotIn(branch, json.dumps(start_output))
+        self.assertNotIn(str(worktree), json.dumps(start_output))
+        self.assertNotIn(str(common), json.dumps(start_output))
+        git("worktree", "remove", str(worktree), cwd=checkout)
+        self.respond_for_worktree(worktree)
+
+        output = self.finish_started(task_id)
+
+        self.assertEqual((output["cleanup"]["worktree"], output["cleanup"]["initial_branch"]),
+                         ("already_removed", "deleted"))
+        self.assert_branch(checkout, branch, exists=False)
+        rendered = json.dumps(output)
+        self.assertNotIn(str(worktree), rendered)
+        self.assertNotIn(str(common), rendered)
+        self.assertNotIn(branch, rendered)
+
+    def test_initial_branch_with_commit_on_no_remote_is_kept(self):
+        checkout, worktree, branch, _ = self.linked_worktree("local-only", local_commit=True)
+        task_id = "20261129-initial-local"
+        self.start_for_worktree(task_id, worktree)
+        git("worktree", "remove", str(worktree), cwd=checkout)
+        self.respond_for_worktree(worktree)
+
+        cleanup = self.finish_started(task_id)["cleanup"]
+
+        self.assertEqual((cleanup["worktree"], cleanup["initial_branch"]), ("already_removed", "kept"))
+        self.assertIn("on no remote", cleanup["initial_branch_reason"])
+        self.assert_branch(checkout, branch, exists=True)
+
+        git("push", "-u", "origin", branch, cwd=checkout)
+        retried = cleanup_task(argparse.Namespace(task_id=task_id, orca=str(self.orca)))["cleanup"]
+        self.assertEqual((retried["worktree"], retried["initial_branch"]), ("already_removed", "deleted"))
+        self.assert_branch(checkout, branch, exists=False)
+
+    def test_initial_branch_checked_out_in_another_worktree_is_kept(self):
+        checkout, worktree, branch, _ = self.linked_worktree("checked-out")
+        task_id = "20261129-initial-checked"
+        self.start_for_worktree(task_id, worktree)
+        git("worktree", "remove", str(worktree), cwd=checkout)
+        other_worktree = self.root / "checked-out-other"
+        git("worktree", "add", str(other_worktree), branch, cwd=checkout)
+        self.respond_for_worktree(worktree)
+
+        cleanup = self.finish_started(task_id)["cleanup"]
+
+        self.assertEqual((cleanup["worktree"], cleanup["initial_branch"]), ("already_removed", "kept"))
+        self.assertIn("checked out", cleanup["initial_branch_reason"])
+        self.assert_branch(checkout, branch, exists=True)
+
+    def test_missing_initial_branch_record_is_not_recorded(self):
+        worktree = self.worktree()
+
+        cleanup = finish(self.args())["cleanup"]
+
+        self.assertEqual(cleanup["initial_branch"], "not_recorded")
+        self.assertIn("not recorded", cleanup["initial_branch_reason"])
+        self.assertNotIn(str(worktree), json.dumps(cleanup))
 
     def test_changes_or_unpushed_commits_keep_the_worktree(self):
         self.worktree(untracked=True)
