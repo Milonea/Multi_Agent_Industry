@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -139,6 +140,20 @@ def validate_persona_settings() -> None:
         fail("저장소 로컬 개인 페르소나 파일이 gitignore에서 제외되지 않습니다")
 
 
+def _platform_absolute_example(raw: dict) -> dict:
+    """The example uses POSIX placeholder paths; on Windows an absolute path needs a drive."""
+
+    if os.name != "nt":
+        return raw
+    adjusted = json.loads(json.dumps(raw))
+    for project in adjusted["projects"].values():
+        if isinstance(project.get("path"), str):
+            project["path"] = os.path.abspath(project["path"])
+        if isinstance(project.get("worktree_roots"), list):
+            project["worktree_roots"] = [os.path.abspath(v) if isinstance(v, str) else v for v in project["worktree_roots"]]
+    return adjusted
+
+
 def validate_project_overlay_example() -> int:
     """The shipped overlay example must be valid, synthetic and free of user paths."""
 
@@ -153,8 +168,9 @@ def validate_project_overlay_example() -> int:
     if registry.project_routes:
         fail("공유 Registry의 project_routes는 비어 있어야 합니다")
     try:
-        overlay = ProjectOverlay.from_dict(json.loads(text), registry=registry)
-    except (UnicodeError, json.JSONDecodeError, ProjectOverlayError) as exc:
+        raw = json.loads(text)
+        overlay = ProjectOverlay.from_dict(_platform_absolute_example(raw), registry=registry)
+    except (UnicodeError, json.JSONDecodeError, ProjectOverlayError, AttributeError, TypeError) as exc:
         fail(f"프로젝트 오버레이 예제 검증 실패: {exc}")
     if not overlay.projects:
         fail("프로젝트 오버레이 예제가 비어 있습니다")
@@ -164,7 +180,9 @@ def validate_project_overlay_example() -> int:
             identifiers.append(project.runtime.orca_project_id)
         if any(_SAMPLE_ID_RE.fullmatch(value) is None for value in identifiers):
             fail(f"프로젝트 오버레이 예제는 sample- 식별자만 사용해야 합니다: {project_id}")
-        paths = ([project.path] if project.path else []) + list(project.worktree_roots)
+        # Check the placeholders as written, not the platform-adjusted copy.
+        raw_project = raw["projects"][project_id]
+        paths = ([raw_project["path"]] if "path" in raw_project else []) + list(raw_project.get("worktree_roots", []))
         if any(not value.startswith(_PLACEHOLDER_PATH_PREFIX) for value in paths):
             fail(f"프로젝트 오버레이 예제 경로는 {_PLACEHOLDER_PATH_PREFIX} 자리표시자만 사용해야 합니다")
         if project.repository is not None:
@@ -301,6 +319,10 @@ def validate_markdown_links() -> int:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8")
     validate_files()
     validate_policy_markers()
     validate_profile()

@@ -197,7 +197,7 @@ class CodexAdapterTests(unittest.TestCase):
             self.assertNotIn("not_registered", context)
             state_files = list(Path(directory).rglob("*.json"))
             self.assertEqual(len(state_files), 1)
-            self.assertEqual(json.loads(state_files[0].read_text())["active_agent_id"], "coordinator")
+            self.assertEqual(json.loads(state_files[0].read_text(encoding='utf-8'))["active_agent_id"], "coordinator")
 
     def test_personal_presentation_settings_are_applied_without_persisting_them(self) -> None:
         with tempfile.TemporaryDirectory() as directory, patch(

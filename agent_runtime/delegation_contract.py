@@ -8,7 +8,7 @@ REPORT_PLACEHOLDER = '__MAI_REPORT_REPLACE_ME__'
 
 
 def validate(value, kind):
-    schema = json.loads((ROOT / '.agents/contracts' / f'delegation-{kind}.schema.json').read_text())
+    schema = json.loads((ROOT / '.agents/contracts' / f'delegation-{kind}.schema.json').read_text(encoding='utf-8'))
 
     def check(item, rule):
         types = {'object': dict, 'array': list, 'string': str, 'boolean': bool,

@@ -2,6 +2,7 @@
 
 ## 미출시
 
+- CI에 `validate-windows` Job을 추가했습니다. 이 Job이 찾은 Windows 문제를 고쳤습니다. 계약 Schema 읽기, Codex Hook 출력과 CLI·검사 스크립트 출력이 운영체제 기본 인코딩(cp1252) 대신 UTF-8을 사용합니다. 테스트와 오버레이 예제 검증은 Windows의 드라이브 포함 절대 경로를 사용합니다. POSIX 권한 검사와 `install-codex-hook` 테스트는 Windows에서 건너뛰고, 대신 Windows 거부 동작을 테스트합니다.
 - 사용자 범위 Codex Route Hook Wrapper(`adapters/codex/global_route_hook.py`)와 설치 명령 `python -m agent_runtime install-codex-hook`(`--check`, `--codex-home`)을 추가했습니다. Wrapper를 저장소 밖 개인 설정 디렉터리에 0600으로 복사하고, 사용자 `hooks.json`에는 기존 그룹 뒤에 UserPromptSubmit 그룹 하나만 추가해 기존 Hook의 신뢰 기록을 보존합니다. 변경 전 백업을 남기고, 이미 등록돼 있으면 Wrapper만 갱신하며, Codex 신뢰 상태는 편집하지 않습니다. macOS·Linux만 지원합니다.
 - `dispatch-plan`에 `--runtime-agent`(`codex`·`claude`) 옵션을 추가했습니다. 프로젝트 overlay의 `runtime.agent` 기본값 대신 실제로 시작할 Worker 종류를 지정하며, 요청 계약·spec 보고서 예제·제안 argv가 같은 값을 사용해 다른 Agent로 Worker를 시작해도 결과 수집이 식별자 불일치로 거부되지 않습니다. 지원하지 않는 값과 빈 값은 거부합니다.
 

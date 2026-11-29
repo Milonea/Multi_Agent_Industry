@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 import unittest
 
@@ -69,7 +70,7 @@ class AgentRuntimeTests(unittest.TestCase):
             {"sample-alpha": "implementer", "sample-beta": "reviewer", "sample-gamma": "validator"},
         )
         self.assertEqual(registry.project_paths, {"sample-alpha": "examples/sample-alpha"})
-        base = Path("/synthetic/framework")
+        base = Path(os.path.abspath("/synthetic/framework"))  # drive-qualified on Windows
         self.assertEqual(
             registry.project_for_working_directory(base / "examples/sample-alpha/src", base_dir=base),
             "sample-alpha",

@@ -92,7 +92,7 @@ Wrapper의 동작 경계는 다음과 같아야 합니다.
 
 프로젝트 로컬 Hook과 사용자 범위 Hook은 Codex에서 해당 프로젝트의 신뢰가 설정된 뒤에만 실행될 수 있습니다. 신뢰 확인 전에 .codex 설정, Wrapper와 Hook 코드를 직접 검토하세요. 중첩 Git 저장소는 각각 별도 프로젝트로 신뢰를 요구할 수 있습니다.
 
-Core 코드는 표준 Python 경로 API를 사용합니다. 저장소의 검증 이력과 OS 지원 범위는 `.codex/PROJECT_PROFILE.md`를 기준으로 합니다. Hook은 POSIX 환경에서 임시 상태 경로, 라우팅 상태 및 개인 페르소나 파일 모드를 확인합니다. Windows ACL은 이 코드에서 직접 검사하지 않습니다.
+Core 코드는 표준 Python 경로 API를 사용합니다. 저장소의 검증 이력과 OS 지원 범위는 `.codex/PROJECT_PROFILE.md`를 기준으로 합니다. Hook은 POSIX 환경에서 임시 상태 경로, 라우팅 상태 및 개인 페르소나 파일 모드를 확인합니다. Windows ACL은 이 코드에서 직접 검사하지 않습니다. CI의 `validate-windows` Job이 Windows에서 같은 테스트와 저장소 검사를 실행합니다. POSIX 권한·descriptor·심볼릭 링크 테스트와 `install-codex-hook` 테스트는 건너뛰며, Windows에서 `install-codex-hook`은 아무것도 쓰지 않고 거부합니다. Hook과 CLI 출력은 운영체제 기본 인코딩과 무관하게 UTF-8로 씁니다.
 
 실제 Codex CLI 0.172.0 Host에서는 명시 선택, 같은 세션·작업 디렉터리의 연속성, 명시 프로젝트 선택, `hold` 차단이 모델 실행 전에 일어나는지, 자리표시자 선택이 차단 대신 경고되는지를 확인했습니다. 차단 사유가 interactive TUI에서 어떻게 표시되는지는 확인하지 않았고, 실제 하위 Agent 실행과 Windows 환경도 별도 검증 대상으로 남습니다. 상세 표는 [마이그레이션 보고서](migration-report.md#설치-및-검증)에 있습니다.
 
