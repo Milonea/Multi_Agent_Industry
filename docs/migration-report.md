@@ -80,7 +80,7 @@ Core는 Python 3.10 이상과 표준 라이브러리만 사용합니다. GitHub 
 | Orca 계획·결과 수집 | 합성 검증 통과 | 계획·수집 CLI와 계약 매핑만 확인. 실제 Orca 실행은 의도적으로 포함하지 않으며 미검증 |
 | interactive TUI의 차단 사유 표시 | `NOT_VERIFIED` | Host 차단 자체와 모델 미실행은 확인했지만 화면 표시 방식은 확인하지 않음 |
 | 실제 하위 Agent 실행·Handoff | `NOT_VERIFIED` | custom Agent 노출은 확인했지만 실제 생성·전환·결과 귀속은 별도 수동 게이트 |
-| Windows 실제 실행 | `NOT_VERIFIED` | ACL, 경로 identity, Hook 신뢰와 화면 동작을 확인하지 않음 |
+| Windows 실제 실행 | `NOT_VERIFIED` | ACL, 경로 identity, Hook 신뢰와 화면 동작을 확인하지 않음. 이후 CI `validate-windows` Job에서 자동 테스트만 통과 |
 
 합성 Hook 검사는 실제 Codex Host의 프로젝트 신뢰나 사용자 인터페이스를 입증하지 않습니다. 반대로 위 실제 Host 검사는 표에 적은 다섯 동작만 입증하며, 실제 하위 Agent 실행·Handoff나 interactive TUI의 차단 사유 표시까지 확장해서 해석하지 않습니다.
 
