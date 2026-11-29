@@ -117,12 +117,16 @@ Hook은 프롬프트 토큰의 형식·해석 문제와 권한·안전 문제를
 
 저장소의 `.codex/hooks.json`은 MAI 체크아웃 안에서 시작한 Codex 프로젝트에만 적용됩니다. 다른 저장소에서 연 세션도 같은 개인 프로젝트 오버레이와 작업 디렉터리 라우팅을 사용해야 한다면, 사용자가 검토한 작은 Wrapper를 사용자 범위 UserPromptSubmit Hook으로 등록할 수 있습니다. 공개 저장소에는 사용자 경로나 사용자 Hook 설정을 커밋하지 않습니다.
 
-기본 Wrapper는 `adapters/codex/global_route_hook.py`입니다. 다음 명령으로 설치합니다(macOS·Linux).
+기본 Wrapper는 `adapters/codex/global_route_hook.py`입니다. Codex와 Claude Code는 UserPromptSubmit 입력(`session_id`, `cwd`, `prompt`)과 출력(`hookSpecificOutput.additionalContext`, `decision: block`) 형식이 같아 같은 Wrapper와 Adapter를 씁니다. 다음 명령으로 설치합니다(macOS·Linux).
 
     python -m agent_runtime install-codex-hook            # 설치 또는 갱신
     python -m agent_runtime install-codex-hook --check    # 쓰기 없이 상태만 확인, 미설치·구버전이면 종료 코드 1
+    python -m agent_runtime install-claude-hook           # Claude Code 사용자 settings.json에 설치 또는 갱신
+    python -m agent_runtime install-claude-hook --check
 
 설치 명령은 Wrapper를 저장소 밖 개인 설정 디렉터리의 `tools/global_route_hook.py`에 0600(디렉터리 0700)으로 복사하고 이 체크아웃의 절대 경로를 Wrapper 안에만 기록합니다. 그다음 Codex 사용자 `hooks.json`(기본 `CODEX_HOME` 또는 `~/.codex`, `--codex-home`으로 변경)에 이 Wrapper를 실행하는 UserPromptSubmit 그룹이 없을 때만 그룹을 맨 뒤에 추가합니다. 기존 그룹의 순서와 위치를 바꾸지 않아 기존 Hook의 신뢰 기록이 유지되며, 변경 전 `hooks.json.mai-backup-<시각>` 백업을 남깁니다. 이미 등록돼 있으면 Wrapper 파일만 갱신합니다. 명령 문자열이 같으므로 Wrapper만 바뀐 경우에는 신뢰를 다시 요청하지 않을 수 있습니다. Codex 신뢰 상태는 편집하지 않으므로, 새로 등록한 뒤에는 대화형 Codex 세션을 한 번 열어 Hook을 검토하고 신뢰합니다. 제거는 `hooks.json`에서 해당 그룹을 직접 지우면 됩니다. 뒤쪽 그룹의 위치가 바뀌면 그 그룹의 신뢰를 다시 요청받을 수 있습니다. Windows는 아직 지원하지 않습니다.
+
+`install-claude-hook`은 같은 Wrapper를 Claude Code 사용자 설정(`CLAUDE_CONFIG_DIR` 또는 `~/.claude`, `--claude-config-dir`로 변경)의 `settings.json`에 `python3 "<Wrapper>" --host claude` 명령으로 추가합니다. 다른 설정과 기존 Hook 그룹은 그대로 두고, Claude Code가 문서화한 필드(`type`, `command`, `timeout`)만 씁니다. 변경 전 `settings.json.mai-backup-<시각>` 백업을 남깁니다. MAI 저장소에는 프로젝트 수준 Claude Hook이 없으므로 `--host claude` Wrapper는 MAI 체크아웃 안에서도 Adapter에 위임합니다. Claude Code는 세션을 시작할 때 Hook을 읽으므로 설치 뒤 새 세션부터 적용됩니다. Orca가 시작하는 Claude Worker도 같은 사용자 설정을 쓰면 같은 Hook이 적용됩니다.
 
 Wrapper의 동작 경계는 다음과 같아야 합니다.
 

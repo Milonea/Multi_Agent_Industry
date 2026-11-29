@@ -30,6 +30,24 @@ def _presentation_identity_data(value: Any) -> Any:
     return value
 
 
+_LANGUAGE_NAMES = {"ko": "Korean", "ja": "Japanese", "en": "English", "zh": "Chinese",
+                   "es": "Spanish", "fr": "French", "de": "German"}
+
+
+def response_language_directive(locale: str) -> str:
+    """Wording-only rule: answer in the persona locale's language. No authority."""
+
+    if not isinstance(locale, str) or not locale.strip():
+        return ""
+    language = _LANGUAGE_NAMES.get(locale.split("-", 1)[0].lower(), locale)
+    return (
+        f" Response language: write every reply to the user in {language} ({locale}), including "
+        "progress updates, questions, final reports and delegated worker reports. Keep code, commands, "
+        "identifiers, file paths and quoted tool output in their original form. Use another language "
+        "only when the user explicitly asks for it."
+    )
+
+
 def presentation_context(
     agent: AgentDefinition,
     profile: Mapping[str, Any] | None = None,
@@ -56,6 +74,7 @@ def presentation_context(
     tags = ", ".join(selected["tone_tags"])
     suffix = f" Tone tags: {tags}." if tags else ""
     context = f"presentation preference only ({selected['locale']}): {style}.{suffix}"
+    context += response_language_directive(selected["locale"])
     if identity_data is None:
         return context
     identity_json = json.dumps(

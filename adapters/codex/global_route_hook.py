@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""User-level Codex UserPromptSubmit wrapper for the Multi Agent Industry route hook.
+"""User-level UserPromptSubmit wrapper for the Multi Agent Industry route hook.
 
-`python -m agent_runtime install-codex-hook` copies this file into the private user
-configuration directory (outside every repository) and registers it in the user's
-Codex hooks.json, so MAI routing also applies when Codex is opened outside the MAI
-checkout, for example inside a project checkout.
+`python -m agent_runtime install-codex-hook` and `install-claude-hook` copy this file
+into the private user configuration directory (outside every repository) and register
+it in the user's Codex hooks.json or Claude Code settings.json, so MAI routing and the
+persona/response-language context also apply outside the MAI checkout. Codex and
+Claude Code use the same UserPromptSubmit input and output fields.
 
 Rules:
-- Inside the MAI checkout the project-level hook already runs, so this wrapper emits
-  nothing (no duplicate context).
+- Codex (default): inside the MAI checkout the project-level hook already runs, so
+  this wrapper emits nothing (no duplicate context).
+- Claude Code (`--host claude`): MAI ships no project-level Claude hook, so the
+  wrapper always delegates, including inside the MAI checkout.
 - If the MAI checkout or its route hook is missing, emit nothing (fail open), so a
   moved or deleted checkout never blocks every Codex prompt on the machine.
 - Otherwise delegate to adapters/codex/route_agent.py unchanged, keeping its
@@ -58,7 +61,9 @@ def _block(reason: str) -> None:
     sys.stdout.write(json.dumps({"decision": "block", "reason": reason}) + "\n")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    claude_host = arguments == ["--host", "claude"]
     root = mai_root()
     route_hook = root / "adapters" / "codex" / "route_agent.py"
     raw = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
@@ -69,7 +74,7 @@ def main() -> int:
     except (UnicodeError, json.JSONDecodeError):
         event = {}
     cwd = event.get("cwd") if isinstance(event, dict) else None
-    if isinstance(cwd, str) and cwd and _inside(Path(cwd), root):
+    if not claude_host and isinstance(cwd, str) and cwd and _inside(Path(cwd), root):
         return 0
     try:
         result = subprocess.run(

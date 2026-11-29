@@ -372,5 +372,17 @@ class PersonaLayersTests(unittest.TestCase):
                 initialize_personal_settings(path, repo_root=ROOT)
 
 
+class ResponseLanguageTests(unittest.TestCase):
+    def test_locale_becomes_an_explicit_response_language(self) -> None:
+        from agent_runtime.persona import response_language_directive
+        self.assertIn("in Korean (ko-KR)", response_language_directive("ko-KR"))
+        self.assertIn("in English (en)", response_language_directive("en"))
+        self.assertIn("in xx-YY (xx-YY)", response_language_directive("xx-YY"))
+        self.assertEqual(response_language_directive(""), "")
+        directive = response_language_directive("ko-KR")
+        for text in ("final reports", "delegated worker reports", "original form", "explicitly asks"):
+            self.assertIn(text, directive)
+
+
 if __name__ == "__main__":
     unittest.main()

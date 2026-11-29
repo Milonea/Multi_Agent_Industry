@@ -59,7 +59,7 @@ Codex 세션에서 다음 선택 토큰을 사용자 요청에 포함하면 Hook
 
 형식이 잘못됐거나 해석할 수 없는 선택은 고정 문구의 경고와 함께 무시합니다. 이때 결과가 구현 가능 Agent에 도달하면 해당 턴을 읽기 전용 기본 담당자로 낮추고 상태를 저장하지 않습니다. 반면 `hold` 프로젝트에서 구현 가능 Agent에 도달하려는 요청, 안전하지 않은 개인 파일·상태, 작업 디렉터리 식별 오류와 잘못된 Hook 입력은 계속 차단합니다. 자세한 표는 [Runtime Adapter의 경고와 차단](docs/runtime-adapters.md#userpromptsubmit-라우팅-경고와-차단)에 있습니다.
 
-MAI 저장소 밖에서 시작한 Codex 세션에도 같은 라우팅을 적용하려면 사용자 범위 Wrapper Hook이 필요합니다. macOS·Linux에서는 `python -m agent_runtime install-codex-hook`이 Wrapper를 저장소 밖 개인 설정 디렉터리에 설치하고 사용자 `hooks.json`에 그룹 하나만 추가합니다. `--check`로 쓰기 없이 상태를 확인할 수 있고, 설치 뒤 Codex에서 새 Hook을 신뢰해야 합니다. 중복 실행 방지, MAI 체크아웃 부재 시 fail-open, 프로젝트별 신뢰와 중첩 Git 저장소의 별도 신뢰 조건은 [사용자 범위 Route Hook](docs/runtime-adapters.md#사용자-범위-route-hook)에 정리했습니다.
+MAI 저장소 밖에서 시작한 Codex 세션에도 같은 라우팅을 적용하려면 사용자 범위 Wrapper Hook이 필요합니다. macOS·Linux에서는 `python -m agent_runtime install-codex-hook`이 Wrapper를 저장소 밖 개인 설정 디렉터리에 설치하고 사용자 `hooks.json`에 그룹 하나만 추가합니다. `--check`로 쓰기 없이 상태를 확인할 수 있고, 설치 뒤 Codex에서 새 Hook을 신뢰해야 합니다. Claude Code에는 `python -m agent_runtime install-claude-hook`으로 같은 라우팅·페르소나·응답 언어 Context를 적용합니다. 중복 실행 방지, MAI 체크아웃 부재 시 fail-open, 프로젝트별 신뢰와 중첩 Git 저장소의 별도 신뢰 조건은 [사용자 범위 Route Hook](docs/runtime-adapters.md#사용자-범위-route-hook)에 정리했습니다.
 
 ## Orca 위임
 

@@ -2,7 +2,8 @@
 
 ## 미출시
 
-변경 사항이 생기면 여기에 기록합니다.
+- 페르소나 Context에 응답 언어 지시를 추가했습니다. 선택된 프로파일의 `locale`(예: `ko-KR`)에 따라 진행 보고, 질문, 최종 보고, 위임된 Worker 보고를 그 언어로 쓰고, 코드·명령·식별자·경로·인용한 도구 출력은 원문으로 둡니다. 사용자가 다른 언어를 명시적으로 요청하면 그 요청을 따릅니다. 표현 규칙이며 권한이나 라우팅은 바꾸지 않습니다.
+- Claude Code용 사용자 범위 Hook 설치 명령 `python -m agent_runtime install-claude-hook`(`--check`, `--claude-config-dir`)을 추가했습니다. Codex와 같은 Wrapper를 `--host claude`로 실행해 Claude Code에도 같은 라우팅·페르소나·응답 언어 Context를 적용하고, MAI 체크아웃 안에서도 위임합니다. 사용자 `settings.json`의 다른 설정과 Hook은 그대로 두고 문서화된 필드만 추가하며 변경 전 백업을 남깁니다.
 
 ## 0.3.0 — 2026-11-29
 

@@ -31,7 +31,8 @@ class CodexHookInstallTests(unittest.TestCase):
 
     def test_fresh_install_is_private_and_idempotent(self):
         result = apply_install(self.plan())
-        self.assertEqual(result, {"changed": ["wrapper", "hooks.json"], "trust_review_required": True})
+        self.assertEqual(result, {"changed": ["wrapper", "hooks.json"], "trust_review_required": True,
+                                  "restart_required": False})
         wrapper = self.config_dir / "tools" / "global_route_hook.py"
         self.assertEqual(wrapper.stat().st_mode & 0o777, 0o600)
         self.assertEqual(wrapper.parent.stat().st_mode & 0o777, 0o700)
@@ -71,7 +72,8 @@ class CodexHookInstallTests(unittest.TestCase):
         plan = self.plan()
         self.assertTrue(plan.hook_registered)
         self.assertFalse(plan.wrapper_current)
-        self.assertEqual(apply_install(plan), {"changed": ["wrapper"], "trust_review_required": False})
+        self.assertEqual(apply_install(plan), {"changed": ["wrapper"], "trust_review_required": False,
+                                              "restart_required": False})
         self.assertEqual(self.hooks()["hooks"]["UserPromptSubmit"], [group])
 
     def test_refusals(self):
@@ -111,6 +113,53 @@ class CodexHookInstallTests(unittest.TestCase):
         self.assertIsInstance(json.loads(delegated.stdout), dict)
         missing = self.run_wrapper(wrapper, outside, {"MULTI_AGENT_INDUSTRY_ROOT": str(self.root / "gone")})
         self.assertEqual((missing.returncode, missing.stdout), (0, ""))
+
+    def test_claude_install_appends_documented_fields_and_keeps_settings(self):
+        claude = self.root / "claude"
+        claude.mkdir()
+        original = {"theme": "auto", "hooks": {"UserPromptSubmit": [OTHER_GROUP], "Stop": [OTHER_GROUP]}}
+        (claude / "settings.json").write_text(json.dumps(original), encoding="utf-8")
+        plan = plan_install(host="claude", claude_config_dir=claude, config_dir=self.config_dir)
+        self.assertFalse(plan.hook_registered)
+        result = apply_install(plan)
+        self.assertEqual(result, {"changed": ["wrapper", "backup", "settings.json"], "trust_review_required": False,
+                                  "restart_required": True})
+        data = json.loads((claude / "settings.json").read_text(encoding="utf-8"))
+        wrapper = self.config_dir / "tools" / "global_route_hook.py"
+        self.assertEqual(data["theme"], "auto")
+        self.assertEqual(data["hooks"]["Stop"], [OTHER_GROUP])
+        self.assertEqual(data["hooks"]["UserPromptSubmit"], [OTHER_GROUP, {"hooks": [
+            {"type": "command", "command": f'python3 "{wrapper}" --host claude', "timeout": 10}]}])
+        self.assertEqual(len(list(claude.glob("settings.json.mai-backup-*"))), 1)
+        again = plan_install(host="claude", claude_config_dir=claude, config_dir=self.config_dir)
+        self.assertTrue(again.up_to_date)
+        self.assertEqual(apply_install(again)["changed"], [])
+
+    def test_codex_style_command_does_not_count_for_claude(self):
+        claude = self.root / "claude"
+        claude.mkdir()
+        wrapper = self.config_dir / "tools" / "global_route_hook.py"
+        group = {"hooks": [{"type": "command", "command": f'python3 "{wrapper}"'}]}
+        (claude / "settings.json").write_text(json.dumps({"hooks": {"UserPromptSubmit": [group]}}), encoding="utf-8")
+        self.assertFalse(plan_install(host="claude", claude_config_dir=claude, config_dir=self.config_dir).hook_registered)
+        with self.assertRaises(HookInstallError):
+            plan_install(host="gemini", config_dir=self.config_dir)
+
+    def test_claude_wrapper_delegates_inside_the_checkout(self):
+        apply_install(self.plan())
+        wrapper = self.config_dir / "tools" / "global_route_hook.py"
+        codex_inside = self.run_wrapper(wrapper, ROOT / "docs")
+        self.assertEqual(codex_inside.stdout, "")
+        env = {k: v for k, v in os.environ.items() if k != "MULTI_AGENT_INDUSTRY_ROOT"}
+        env.update({"MULTI_AGENT_INDUSTRY_PROJECT_OVERLAY": str(self.root / "missing-overlay.json"),
+                    "MULTI_AGENT_INDUSTRY_PERSONA_SETTINGS": str(self.root / "missing-personas.json"),
+                    "TMPDIR": str(self.root)})
+        event = {"hook_event_name": "UserPromptSubmit", "session_id": "synthetic-session-002", "cwd": str(ROOT / "docs"),
+                 "transcript_path": str(self.root / "t.jsonl"), "permission_mode": "default", "prompt": "synthetic prompt"}
+        claude_inside = subprocess.run([sys.executable, str(wrapper), "--host", "claude"], input=json.dumps(event),
+                                       capture_output=True, text=True, encoding="utf-8", env=env, timeout=30, check=False)
+        self.assertEqual(claude_inside.returncode, 0)
+        self.assertEqual(json.loads(claude_inside.stdout)["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
 
     def test_cli_check_reports_status(self):
         command = [sys.executable, "-m", "agent_runtime", "install-codex-hook", "--codex-home", str(self.codex_home), "--check"]

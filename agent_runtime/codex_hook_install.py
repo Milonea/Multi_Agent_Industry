@@ -46,6 +46,7 @@ class InstallPlan:
     command: str
     wrapper_current: bool
     hook_registered: bool
+    host: str = "codex"
 
     @property
     def up_to_date(self) -> bool:
@@ -57,6 +58,18 @@ def default_codex_home() -> Path:
     return Path(configured).expanduser() if configured else Path.home() / ".codex"
 
 
+def default_claude_config_dir() -> Path:
+    configured = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(configured).expanduser() if configured else Path.home() / ".claude"
+
+
+HOSTS = {
+    # host: (settings file name, label, extra wrapper arguments)
+    "codex": ("hooks.json", "Codex hooks.json", ""),
+    "claude": ("settings.json", "Claude Code settings.json", " --host claude"),
+}
+
+
 def wrapper_text(mai_root: Path) -> str:
     template = TEMPLATE.read_text(encoding="utf-8")
     if template.count(ROOT_MARKER) != 1:
@@ -64,61 +77,67 @@ def wrapper_text(mai_root: Path) -> str:
     return template.replace(ROOT_MARKER, f"INSTALLED_ROOT = {json.dumps(str(mai_root))}\n")
 
 
-def hook_command(wrapper_path: Path) -> str:
+def hook_command(wrapper_path: Path, host: str = "codex") -> str:
     text = str(wrapper_path)
     if _UNSAFE_COMMAND_CHARS.search(text):
         raise HookInstallError("wrapper path contains characters that cannot be quoted safely")
-    return f'python3 "{text}"'
+    return f'python3 "{text}"' + HOSTS[host][2]
 
 
-def _load_hooks(path: Path) -> dict:
+def _load_hooks(path: Path, label: str = "Codex hooks.json") -> dict:
     if not path.exists():
         return {"hooks": {}}
     if not path.is_file():
-        raise HookInstallError("Codex hooks.json is not a regular file")
+        raise HookInstallError(f"{label} is not a regular file")
     raw = path.read_bytes()
     if len(raw) > MAX_HOOKS_BYTES:
-        raise HookInstallError("Codex hooks.json exceeds size limit")
+        raise HookInstallError(f"{label} exceeds size limit")
     try:
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeError, json.JSONDecodeError) as exc:
-        raise HookInstallError("Codex hooks.json is not valid JSON") from exc
+        raise HookInstallError(f"{label} is not valid JSON") from exc
     if not isinstance(data, dict):
-        raise HookInstallError("Codex hooks.json must be a JSON object")
+        raise HookInstallError(f"{label} must be a JSON object")
     hooks = data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
-        raise HookInstallError("Codex hooks.json 'hooks' must be an object")
+        raise HookInstallError(f"{label} 'hooks' must be an object")
     groups = hooks.get("UserPromptSubmit", [])
     if not isinstance(groups, list) or not all(isinstance(group, dict) for group in groups):
-        raise HookInstallError("Codex hooks.json UserPromptSubmit must be a list of objects")
+        raise HookInstallError(f"{label} UserPromptSubmit must be a list of objects")
     for group in groups:
         if not isinstance(group.get("hooks", []), list):
-            raise HookInstallError("Codex hooks.json UserPromptSubmit group hooks must be a list")
+            raise HookInstallError(f"{label} UserPromptSubmit group hooks must be a list")
     return data
 
 
-def _registered(hooks: dict, wrapper_path: Path) -> bool:
+def _registered(hooks: dict, wrapper_path: Path, host: str = "codex") -> bool:
     target = str(wrapper_path)
     for group in hooks["hooks"].get("UserPromptSubmit", []):
         for hook in group.get("hooks", []):
-            if isinstance(hook, dict) and isinstance(hook.get("command"), str) and target in hook["command"]:
+            command = hook.get("command") if isinstance(hook, dict) else None
+            if isinstance(command, str) and target in command and (host != "claude" or "--host claude" in command):
                 return True
     return False
 
 
 def plan_install(*, codex_home: Path | None = None, config_dir: Path | None = None,
-                 mai_root: Path = ROOT) -> InstallPlan:
+                 mai_root: Path = ROOT, host: str = "codex", claude_config_dir: Path | None = None) -> InstallPlan:
+    if host not in HOSTS:
+        raise HookInstallError("unsupported hook host")
     if os.name == "nt":
-        raise HookInstallError("install-codex-hook supports macOS and Linux only")
+        raise HookInstallError(f"install-{host}-hook supports macOS and Linux only")
+    file_name, label, _ = HOSTS[host]
     wrapper_path = (config_dir or user_config_directory()) / "tools" / WRAPPER_NAME
-    hooks_path = (codex_home or default_codex_home()) / "hooks.json"
+    settings_home = (claude_config_dir or default_claude_config_dir()) if host == "claude" else (codex_home or default_codex_home())
+    hooks_path = settings_home / file_name
     if wrapper_path.parent.resolve().is_relative_to(mai_root.resolve()):
         raise HookInstallError("private configuration directory must be outside the checkout")
     text = wrapper_text(mai_root.resolve())
-    command = hook_command(wrapper_path)
-    hooks = _load_hooks(hooks_path)
+    command = hook_command(wrapper_path, host)
+    hooks = _load_hooks(hooks_path, label)
     current = wrapper_path.is_file() and wrapper_path.read_text(encoding="utf-8") == text
-    return InstallPlan(wrapper_path, text, hooks_path, hooks, command, current, _registered(hooks, wrapper_path))
+    return InstallPlan(wrapper_path, text, hooks_path, hooks, command, current,
+                       _registered(hooks, wrapper_path, host), host)
 
 
 def _atomic_write(path: Path, text: str, mode: int) -> None:
@@ -145,23 +164,31 @@ def apply_install(plan: InstallPlan) -> dict:
         mode = 0o600
         if plan.hooks_path.exists():
             mode = plan.hooks_path.stat().st_mode & 0o777
-            backup = plan.hooks_path.with_name(f"hooks.json.mai-backup-{time.strftime('%Y%m%d%H%M%S')}")
+            backup = plan.hooks_path.with_name(f"{plan.hooks_path.name}.mai-backup-{time.strftime('%Y%m%d%H%M%S')}")
             backup.write_bytes(plan.hooks_path.read_bytes())
             os.chmod(backup, 0o600)
             changes.append("backup")
         # Append only: existing groups keep their index, so their trust stays valid.
-        plan.hooks["hooks"].setdefault("UserPromptSubmit", []).append({"hooks": [{
-            "type": "command", "command": plan.command, "timeout": HOOK_TIMEOUT, "statusMessage": STATUS_MESSAGE,
-        }]})
+        entry = {"type": "command", "command": plan.command, "timeout": HOOK_TIMEOUT}
+        if plan.host == "codex":
+            entry["statusMessage"] = STATUS_MESSAGE  # Claude Code entries keep to its documented fields.
+        plan.hooks["hooks"].setdefault("UserPromptSubmit", []).append({"hooks": [entry]})
         _atomic_write(plan.hooks_path, json.dumps(plan.hooks, ensure_ascii=False, indent=2) + "\n", mode)
-        changes.append("hooks.json")
-    return {"changed": changes, "trust_review_required": "hooks.json" in changes}
+        changes.append(plan.hooks_path.name)
+    registered = plan.hooks_path.name in changes
+    return {"changed": changes, "trust_review_required": registered and plan.host == "codex",
+            "restart_required": registered and plan.host == "claude"}
 
 
 def run(args) -> int:
     import sys
+    host = getattr(args, "host", "codex")
     try:
-        plan = plan_install(codex_home=Path(args.codex_home).expanduser() if args.codex_home else None)
+        if host == "claude":
+            directory = getattr(args, "claude_config_dir", None)
+            plan = plan_install(host="claude", claude_config_dir=Path(directory).expanduser() if directory else None)
+        else:
+            plan = plan_install(codex_home=Path(args.codex_home).expanduser() if args.codex_home else None)
         status = {"wrapper_current": plan.wrapper_current, "hook_registered": plan.hook_registered}
         if args.check:
             print(json.dumps(status, indent=2))
@@ -176,4 +203,6 @@ def run(args) -> int:
     print(json.dumps(result, indent=2))
     if result["trust_review_required"]:
         print("Open Codex interactively once and trust the new UserPromptSubmit hook when prompted.", file=sys.stderr)
+    if result["restart_required"]:
+        print("Start a new Claude Code session; running sessions keep the hooks they started with.", file=sys.stderr)
     return 0
