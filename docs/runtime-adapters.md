@@ -25,7 +25,7 @@ Coordinator가 receipt의 `runtime_executed`를 boolean true로 명시해야 실
 
 Codex Adapter의 구성은 다음과 같습니다.
 
-- .codex/config.toml은 멀티에이전트 기능과 Agent별 설정 파일을 등록합니다.
+- .codex/config.toml은 Codex CLI의 안정화된 `multi_agent_v2` 기능과 Agent별 설정 파일을 등록합니다.
 - .codex/agents/*.toml은 Role별 전문 지침을 제공합니다.
 - .codex/hooks.json은 UserPromptSubmit 이벤트를 adapters/codex/route_agent.py에 연결합니다.
 - Hook은 Registry에 근거한 라우팅 선택과 작은 세션 상태를 만들고, 공유·개인 페르소나 설정의 표현 정보를 Codex 추가 Context로 반환합니다.
