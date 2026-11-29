@@ -1,6 +1,6 @@
 # Agent 설정
 
-Orca dispatch-plan은 개인 프로젝트의 `runtime`에 `provider`가 `orca`, `agent`가 `codex` 또는 `claude`인 경우만 허용합니다. 선택 `orca_project_id`는 프로젝트 식별자이며 Repo ID가 아닙니다. `workspace`는 `new-top-level` 또는 `existing`입니다. 예: `{"provider":"orca","agent":"codex","orca_project_id":"sample-orca-project","workspace":"new-top-level"}`. 명시 Agent의 역할은 요청과 같아야 합니다. inventory_only는 거부하고 hold에서는 기존 구현 권한 금지 규칙을 적용합니다.
+공유 Registry는 범용 역할·권한·Runtime Binding을 정의하고, 저장소 밖 개인 설정은 사용자별 프로젝트와 표현 정보를 연결합니다. 개인 계층은 등록된 Agent를 선택하고 작업을 좁힐 수만 있으며 권한이나 실행 명령을 추가할 수 없습니다.
 
 ## Agent Registry
 
@@ -59,11 +59,13 @@ Schema v1.0의 최상위 필드는 `schema_version`("1.0"), `scope`("personal"),
 | `repository` | 아니요 | `owner/name`. 표시·메타데이터 전용이며 라우팅이나 Hook Context에 쓰지 않음 |
 | `persona_assignments` | 아니요 | `{"roles": {role: profile_id}, "agents": {agent_id: profile_id}}`. 프로필은 개인 또는 공유 페르소나 설정에 있어야 함 |
 | `constraints` | 아니요 | 작업을 좁히는 짧은 문장 목록(최대 32개, 각 300자). Hook Context에 전달되며 권한을 부여하지 않음 |
-| `validation` | 아니요 | 검증 명령 argv 목록(예: `["python", "-m", "unittest"]`). 저장·검증만 하며 실행하지 않음 |
-| `manual_gates` | 아니요 | 수동 게이트 이름 목록 |
-| `runtime` | 아니요 | `provider`("orca"), `agent`(`codex`·`claude`), 선택 `orca_project_id`, 선택 `workspace`(`new-top-level`·`existing`). 현재는 저장·검증만 함 |
+| `validation` | 아니요 | 검증 명령 argv 목록(예: `["python", "-m", "unittest"]`). `dispatch-plan`이 Worker spec에 넣지만 Core가 실행하지 않음 |
+| `manual_gates` | 아니요 | 수동 게이트 이름 목록. `dispatch-plan`이 별도 섹션으로 전달하며 Worker가 해제할 수 없음 |
+| `runtime` | 아니요 | `provider`("orca"), `agent`(`codex`·`claude`), 선택 `orca_project_id`, 선택 `workspace`(`new-top-level`·`existing`). `dispatch-plan`의 계획 입력이며 자체 실행 권한은 아님 |
 
 `permissions`, `capabilities`, `runtime_binding`, `tools`, `commands`, `routes` 같은 권한·실행 키는 위치와 관계없이 거부합니다. 예외는 Schema 필드인 `persona_assignments.roles`뿐입니다. 자유 텍스트 별칭은 지원하지 않으므로 프롬프트 속 이름으로 프로젝트를 추정하지 않습니다.
+
+`dispatch-plan`은 `runtime.provider`가 `orca`이고 `runtime.agent`가 `codex` 또는 `claude`인 프로젝트만 받습니다. 선택 `orca_project_id`는 Orca 프로젝트 식별자이며 Repo ID가 아닙니다. `workspace`는 `new-top-level` 또는 `existing`입니다. 명시 Agent의 Role은 요청 Role과 같아야 하며, `inventory_only`는 계획할 수 없고 `hold`에서는 기존 구현 가능 Agent 금지 규칙이 그대로 적용됩니다. 계획은 제안 argv를 만들 뿐 Orca를 호출하지 않습니다([Runtime Adapter](runtime-adapters.md#orca-계획-및-수집)).
 
 ### 결합과 우선순위
 
@@ -83,12 +85,12 @@ Schema v1.0의 최상위 필드는 `schema_version`("1.0"), `scope`("personal"),
 | status | 라우트 Agent | 제한 |
 | --- | --- | --- |
 | `active` | `owner_agent_id` | 없음 |
-| `hold` | `hold_agent_id` | 대상 Project가 hold이면 구현 가능 Agent를 `@agent:`, `role:`, continuity, `support:agent:` 어느 경로로도 거부 |
-| `inventory_only` | 없음 | `project:<id>`는 차단. 작업 디렉터리의 가장 깊은 일치가 inventory 항목이면 Project 없이 기본 Agent로 Fallback(상위 Project로 넘어가지 않음) |
+| `hold` | `hold_agent_id` | 대상 Project가 hold이면 명시 Agent·Role·지원 Agent·continuity·작업 디렉터리와 상충·모호해 무시될 후보를 포함해 구현 가능 Agent 도달을 차단 |
+| `inventory_only` | 없음 | Codex Hook의 명시 선택은 경고 후 무시하고 Core 라우터의 직접 요청은 거부. 작업 디렉터리의 가장 깊은 일치가 inventory 항목이면 Project 없이 기본 Agent로 Fallback(상위 Project로 넘어가지 않음) |
 
 ## 역할과 Agent Instance
 
-Role은 구현, 검토, 조사 같은 업무를 설명합니다. Agent ID는 특정 실행 인스턴스를 지정합니다. 동일 Role에 여러 Instance가 있으면 role:<role> 라우트는 모호한 요청으로 처리됩니다. 해당 경우 @agent:<id>를 사용하거나 Coordinator가 선택 근거를 정리해야 합니다.
+Role은 구현, 검토, 조사 같은 업무를 설명합니다. Agent ID는 특정 실행 인스턴스를 지정합니다. 동일 Role에 여러 활성 Instance가 있으면 Codex Hook은 Role 선택을 경고 후 무시하고, Core 라우터를 직접 호출하면 모호한 요청으로 거부합니다. 해당 경우 특정 Agent를 명시하거나 Coordinator가 선택 근거를 정리해야 합니다.
 
 등록 가능한 수는 Registry의 max_registered_agents가 정합니다. 동시에 실행할 수 있는 수는 max_concurrent_agents와 Runtime의 더 낮은 한도 중 작은 값으로 제한합니다. 등록 용량이 곧 병렬 실행 보장을 의미하지 않습니다.
 

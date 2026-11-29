@@ -4,7 +4,7 @@
 
 수동 게이트는 spec의 전용 섹션에 기록합니다. 현재 delegation-request 계약에는 수동 게이트 전용 필드가 없으므로 요청 JSON에는 추가하지 않습니다. Report 예제의 교체 마커가 어디든 남은 결과는 수집 시 잘못된 보고서로 처리합니다.
 
-`python -m agent_runtime dispatch-plan --project sample-project --role implementer --objective-file objective.txt --task-id 20261128-sample-task`는 요청 계약, Task spec, 제안 argv를 JSON으로 출력합니다. Orca를 호출하지 않습니다. 실행은 orchestration 스킬을 가진 Coordinator가 담당합니다. 실제 Host 연동은 미검증입니다.
+`python -m agent_runtime dispatch-plan --project sample-project --role implementer --objective-file objective.txt --task-id sample-task`는 요청 계약, Task spec, 제안 argv를 JSON으로 출력합니다. Orca를 호출하지 않습니다. 실행은 orchestration 스킬을 가진 Coordinator가 담당합니다. 실제 Orca Host 실행 연동은 합성 입력으로만 검증했습니다.
 
 선택 옵션은 `--agent`, `--orca-repo-id`, `--output-dir`입니다. 출력 디렉터리는 저장소 밖이어야 하며 POSIX에서 0700/0600을 적용합니다. delegation-request.json, task-spec.txt, dispatch-plan.json을 생성하며 덮어쓰지 않습니다. stdout과 저장된 계획의 argv는 동일한 실제 spec 경로를 포함합니다. 세 파일 생성은 트랜잭션이 아니므로 실패하면 일부 파일이 남을 수 있으며 새 출력 디렉터리로 재시도해야 합니다. Coordinator는 `orca project setups`로 Repo ID를 확인합니다. overlay Orca 프로젝트 ID는 Repo ID가 아닙니다. existing Workspace는 기존 Worktree selector를 채워야 합니다.
 
@@ -19,7 +19,16 @@
 
 Coordinator가 receipt의 `runtime_executed`를 boolean true로 명시해야 실행으로 인정합니다(기본 false). Dispatch 추적 근거는 작업 근거를 대체하지 않으며 추적 ID만 있는 결과는 수락하지 않습니다. 근거 없는 completed report는 partial로 낮추고 Handoff에서 거부합니다. holding은 Handoff에서 blocked로 전달합니다. receipt body는 요약에 복사하지 않습니다. spec 헤더는 프로젝트와 담당 Agent를 함께 명시하므로 Worker Hook이 계획된 담당자를 선택합니다.
 
-## 현재 검증 범위
+Worker와 Coordinator는 다음 보고 경계를 지켜야 합니다.
+
+- 대상 저장소의 자체 보고 형식보다 spec에 포함된 MAI delegation-result 계약을 우선합니다.
+- 예제의 모든 교체 마커를 관찰한 같은 타입의 값으로 바꾸고, 실제 상태를 선택합니다. 마커가 중첩 필드에 하나라도 남으면 보고서 전체가 잘못된 것으로 처리됩니다.
+- 필수 최상위 필드를 모두 유지하고 Schema의 선택 필드만 추가합니다. 식별자와 `scope`는 요청과 같아야 하며 알 수 없는 필드는 허용하지 않습니다.
+- 보고서는 Worker Worktree의 무시되는 scratch 경로나 OS 임시 디렉터리에 두고 커밋하지 않습니다. spec의 표준 라이브러리 전용 사전 검사를 실행한 뒤 `worker_done`에 명시적으로 연결합니다.
+- 수동 게이트는 보고서 상태를 임의로 완료로 바꿔 해제하지 않습니다. 실제 검증·변경 근거가 없거나 Dispatch 추적 근거만 있으면 완료로 수락하지 않습니다.
+- `ingest-orca-result`는 receipt의 body를 결과 요약으로 신뢰하지 않고 `reportPath`도 자동으로 따라가지 않습니다. Coordinator가 검토한 파일만 `--report`로 전달합니다.
+
+## Codex Adapter
 
 공통 계약은 Runtime 독립을 목표로 하지만 현재 제공하는 실행 연결은 Codex CLI용 Codex Adapter입니다. 다른 Runtime을 현재 지원한다고 간주하지 않습니다.
 
@@ -59,11 +68,26 @@ Hook은 프롬프트 토큰의 형식·해석 문제와 권한·안전 문제를
 
 경고는 Codex CLI 0.172.0에서 확인한 `hookSpecificOutput.additionalContext`에 고정된 `Routing warning` 문장으로만 추가합니다. 프롬프트, 토큰 값, 경로, 저장소 이름과 개인 식별자는 포함하지 않습니다. `dispatch-plan`은 프롬프트 토큰을 파싱하지 않으므로 이 동작 변경의 영향을 받지 않습니다.
 
+## 사용자 범위 Route Hook
+
+저장소의 `.codex/hooks.json`은 MAI 체크아웃 안에서 시작한 Codex 프로젝트에만 적용됩니다. 다른 저장소에서 연 세션도 같은 개인 프로젝트 오버레이와 작업 디렉터리 라우팅을 사용해야 한다면, 사용자가 검토한 작은 Wrapper를 사용자 범위 UserPromptSubmit Hook으로 등록할 수 있습니다. 공개 저장소에는 사용자 경로나 사용자 Hook 설정을 커밋하지 않습니다.
+
+Wrapper의 동작 경계는 다음과 같아야 합니다.
+
+1. 현재 작업 디렉터리가 MAI 체크아웃 또는 그 하위이면 아무 출력 없이 성공 종료해 프로젝트 로컬 Hook과 중복 실행하지 않습니다.
+2. MAI 체크아웃 또는 `adapters/codex/route_agent.py`를 찾을 수 없으면 아무 출력 없이 성공 종료합니다. 이 fail-open은 프레임워크가 설치되지 않았다는 이유로 모든 Codex 프롬프트를 막지 않기 위한 설치 경계입니다.
+3. MAI가 있으면 표준 입력을 그대로 해당 Adapter에 전달하고 표준 출력과 종료 상태를 그대로 반환합니다. Adapter가 시작된 뒤 Registry, 개인 파일, 라우트 상태나 Hook 입력이 안전하지 않을 때의 fail-closed 동작은 완화하지 않습니다.
+4. Wrapper는 프롬프트를 기록하거나 개인 파일을 복사하지 않고, MAI를 자동으로 내려받거나 갱신하지 않으며, 고정된 로컬 체크아웃만 사용합니다.
+
+사용자 범위 Hook을 새로 추가하거나 바꾼 뒤에는 Codex가 표시하는 Hook과 명령을 검토하고 각 프로젝트에서 신뢰를 다시 설정해야 합니다. 중첩 Git 저장소는 바깥 저장소의 신뢰를 자동으로 상속한다고 가정하지 말고 각각 신뢰를 확인합니다. 사용자 설정 형식은 설치한 Codex CLI 버전의 안내를 따르며, Wrapper와 MAI 체크아웃을 먼저 읽은 뒤에만 활성화하세요.
+
 ## 프로젝트 신뢰 및 운영체제
 
-프로젝트 로컬 Hook은 Codex에서 프로젝트 신뢰가 설정된 뒤에만 실행될 수 있습니다. 신뢰 확인 전에 .codex 설정과 Hook 코드를 직접 검토하세요.
+프로젝트 로컬 Hook과 사용자 범위 Hook은 Codex에서 해당 프로젝트의 신뢰가 설정된 뒤에만 실행될 수 있습니다. 신뢰 확인 전에 .codex 설정, Wrapper와 Hook 코드를 직접 검토하세요. 중첩 Git 저장소는 각각 별도 프로젝트로 신뢰를 요구할 수 있습니다.
 
 Core 코드는 표준 Python 경로 API를 사용합니다. 저장소의 검증 이력과 OS 지원 범위는 `.codex/PROJECT_PROFILE.md`를 기준으로 합니다. Hook은 POSIX 환경에서 임시 상태 경로, 라우팅 상태 및 개인 페르소나 파일 모드를 확인합니다. Windows ACL은 이 코드에서 직접 검사하지 않습니다.
+
+실제 Codex CLI 0.172.0 Host에서는 명시 선택, 같은 세션·작업 디렉터리의 연속성, 명시 프로젝트 선택, `hold` 차단이 모델 실행 전에 일어나는지, 자리표시자 선택이 차단 대신 경고되는지를 확인했습니다. 차단 사유가 interactive TUI에서 어떻게 표시되는지는 확인하지 않았고, 실제 하위 Agent 실행과 Windows 환경도 별도 검증 대상으로 남습니다. 상세 표는 [마이그레이션 보고서](migration-report.md#설치-및-검증)에 있습니다.
 
 ## Adapter 계약
 

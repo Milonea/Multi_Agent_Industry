@@ -1,6 +1,10 @@
 # 보안 모델
 
-Orca Adapter는 계획/수집 전용이며 프로세스 실행과 reportPath 자동 읽기는 없습니다. spec에는 overlay 경로, Worktree root와 저장소 메타데이터를 넣지 않으며 표현 Context는 기본 스타일 필드만 사용합니다. 개인 identity/source는 전달하지 않습니다. 자유 텍스트는 Coordinator가 검토해야 하며 일반 개인정보 탐지를 보장하지 않습니다. JSON 입력과 목표 파일은 2MB로 제한하고 오류에 report 본문을 출력하지 않습니다. 출력은 private_files 보호를 재사용합니다. 실패와 생존 여부 불명확 escalation은 완료로 승격하지 않습니다.
+## Orca 계획·수집 경계
+
+Orca Adapter는 계획/수집 전용이며 프로세스 실행과 `reportPath` 자동 읽기는 없습니다. spec에는 오버레이 경로, Worktree root와 저장소 메타데이터를 넣지 않으며 표현 Context는 공개 스타일 필드만 사용합니다. 개인 identity/source는 전달하지 않습니다. 자유 텍스트는 Coordinator가 검토해야 하며 일반 개인정보 탐지를 보장하지 않습니다. JSON 입력과 목표 파일은 2MB로 제한하고 오류에 report 본문을 출력하지 않습니다. 출력은 `private_files` 보호를 재사용합니다. 실패와 생존 여부 불명확 escalation은 완료로 승격하지 않습니다.
+
+계획에 포함된 검증 명령과 수동 게이트는 Worker spec 안내일 뿐 Core가 실행하거나 해제하지 않습니다. 결과 수집은 MAI 계약의 식별자·범위·상태를 검사하고, Coordinator가 `runtime_executed`를 명시한 실제 실행과 Dispatch 추적 이외의 작업 근거가 모두 있어야 완료 Handoff를 수락합니다. 보고 예제의 교체 마커가 하나라도 남거나 결과 형식이 대상 저장소의 다른 계약으로 바뀌면 잘못된 보고서로 처리합니다.
 
 ## 신뢰 경계
 
@@ -26,7 +30,7 @@ Codex Hook은 프롬프트 본문이나 Transcript를 파일로 저장하지 않
 
 실제 프로젝트 이름, 경로, 저장소, 프로젝트별 페르소나 배정과 Runtime 식별자는 저장소 밖의 개인 `project-overlay.json`에만 둡니다. 공개 Registry의 `project_routes`는 비어 있고, 공개 예제는 합성 `sample-*` 값과 `/path/to/` 자리표시자만 사용하며 `scripts/validate_repo.py`가 이를 검사합니다. 파일은 개인 페르소나 설정과 같은 규칙(저장소 밖, 심볼릭 링크 금지, POSIX 0600/0700, 현재 사용자 소유)을 따르고, 검증 실패 시 내용을 출력하지 않고 차단합니다.
 
-오버레이는 등록된 Agent를 선택하고 작업을 좁힐 수만 있습니다. 권한·실행 키는 위치와 관계없이 거부하고, `constraints`는 제한 문장으로만 전달합니다. `hold` Project에서는 구현 가능 Agent를 명시 토큰이나 기존 상태로도 선택할 수 없습니다. Hook Context에는 Project ID, 상태와 constraints만 들어가며 `path`, `worktree_roots`, `repository`, Orca 식별자와 페르소나 출처는 전달하지 않습니다. 라우트 상태 파일은 계속 ID만 저장합니다. `validation`과 `runtime` 값은 저장·검증만 하고 실행하지 않습니다.
+오버레이는 등록된 Agent를 선택하고 작업을 좁힐 수만 있습니다. 권한·실행 키는 위치와 관계없이 거부하고, `constraints`는 제한 문장으로만 전달합니다. `hold` Project에서는 구현 가능 Agent를 명시 토큰이나 기존 상태로도 선택할 수 없습니다. Hook Context에는 Project ID, 상태와 constraints만 들어가며 `path`, `worktree_roots`, `repository`, Orca 식별자와 페르소나 출처는 전달하지 않습니다. 라우트 상태 파일은 계속 ID만 저장합니다. `validation`, `manual_gates`와 `runtime`은 `dispatch-plan`의 검토용 계획에만 사용되며 명령 실행이나 권한 부여를 일으키지 않습니다.
 
 경로 동일성은 파일 시스템 기준으로 판단합니다. 두 경로가 모두 존재하면 장치·inode(`st_dev`, `st_ino`)로 비교하므로, 대소문자를 구분하지 않거나 Unicode 정규화(NFC/NFD)를 구분하지 않는 파일 시스템의 다른 철자나 심볼릭 링크 별칭으로 `hold` Project를 벗어날 수 없습니다. 경로가 없을 때(ENOENT/ENOTDIR)만 정규화 철자(`normcase`, NFC, macOS·Windows에서는 casefold)로 비교합니다. 심볼릭 링크 순환, 권한 거부, I/O 오류 같은 다른 stat 오류는 철자 비교로 넘어가지 않고 매칭 실패로 처리해 Hook을 차단합니다. 충돌 검사는 inode와 정규화 철자 중 하나라도 같으면 차단합니다. 작업 디렉터리 해석이나 매칭 중 오류가 나면 Project 없음으로 넘어가지 않고 Hook 전체를 차단합니다.
 
@@ -52,6 +56,12 @@ Registry와 상태 파일은 엄격한 필드 검증을 거칩니다. Project �
 토큰 경고는 선택을 넓히지 않습니다. 구조적 불변식(degraded mode): 어떤 라우팅 토큰이든 무시·제거되면 최종 활성·지원 Agent에 구현 가능 Agent가 없어야 하며, 해석 결과가 그렇지 않으면 coordinator(읽기 전용)로 낮추고 고정 경고를 붙입니다. 이 턴은 라우트 상태를 저장하지 않습니다. hold 차단이 우선합니다. 이 불변식 덕분에 Lexer나 정규화의 새 우회가 생겨도 경고가 나는 한 쓰기 권한 라우트에 도달하지 않습니다. 앞 글자에 붙은 토큰 접두사는 선택이 되지 않으므로 경고 없이 건너뛰되, 조각 전체를 버리지 않고 같은 조각의 다음 경계 토큰을 계속 읽으므로 붙은 접두사로 뒤의 선택이나 hold 차단을 숨길 수 없습니다. 경고·degraded mode·hold 검사는 경계에 있는 명시적 토큰 문법에만 적용되어 일반 산문, 코드, Markdown, URL, 이메일이 오경고하거나 오차단하지 않습니다. 종류 단어는 ASCII 대소문자만 무시해 비교하고, Unicode C·Z 범주 문자(zero-width 등)와 따옴표·backtick은 구분자로 취급합니다. 잘못된 토큰을 제외한 결과는 그 토큰을 처음부터 쓰지 않은 프롬프트와 같은 라우트이며, 잘못된 토큰 옆의 유효한 구현 가능 Agent 토큰은 제거하지 않으므로 hold 차단이 계속 적용됩니다. 유효한 지원 Agent도 hold 검사 전에 제거하지 않습니다. 프롬프트는 단일 비중첩 Lexer로 한 번만 토큰화하므로 무시된 토큰 값 안에 다른 종류의 토큰 글자를 넣어 선택을 추가할 수 없습니다. ASCII가 아닌 값은 대소문자 변환 전에 거부하므로 유니코드 유사 문자가 등록 Agent로 접히지 않습니다. 등록됐지만 Binding이 비활성·불완전한 구현 가능 Agent도 가용성 필터 전에 hold 검사에 넣으므로 hold 대상에서는 차단됩니다. 종류별 선택 후보는 처음 64개의 서로 다른 값으로 제한하지만 hold 검사는 등록된 모든 값에 대해 선형 시간으로 수행합니다. 같은 종류의 상충 값이나 여러 Agent에 매핑된 Role처럼 무시될 선택도 Hook이 먼저 `hold_refuses_any`로 모든 후보 Project·Agent 조합을 검사하므로, 그중 하나라도 hold 대상의 구현 가능 Agent이면 차단합니다. 무시와 경고는 형식이 잘못됐거나 해석할 수 없는 값에만 적용됩니다. 연속성과 작업 디렉터리 Project 선택은 기존 라우터의 hold 검사를 그대로 거칩니다.
 
 경고 문장은 `additionalContext`에 고정 문구로만 추가하고 프롬프트 본문, 토큰 값, 경로, 저장소 이름과 개인 식별자를 넣지 않습니다. 상태 파일에는 계속 버전과 Agent·Project ID만 저장하며 경고나 프롬프트는 저장하지 않습니다. Registry 파일 자체의 미등록 참조나 불완전한 구조, 권한 초과 요청 및 불완전한 Handoff 결과는 계속 차단됩니다. Evidence Report는 알려진 Credential 패턴 및 민감 필드 이름을 마스킹하지만 일반 데이터 유출을 완벽히 탐지한다고 보장하지 않습니다. 공개 전에 파일을 별도로 검토해야 합니다.
+
+## 사용자 범위 Hook 경계
+
+MAI 저장소 밖의 Codex 세션에 라우팅을 적용하는 사용자 범위 Wrapper는 MAI 체크아웃 또는 그 하위에서는 프로젝트 로컬 Hook과 중복되지 않도록 no-op이어야 합니다. MAI 체크아웃이나 Adapter가 없을 때만 아무 출력 없이 성공 종료하는 fail-open을 사용하고, Adapter를 실행한 뒤의 Registry·개인 파일·상태·입력 오류는 기존 fail-closed 동작을 유지합니다. Wrapper가 프롬프트를 기록하거나 MAI를 자동 설치·갱신해서는 안 됩니다.
+
+Codex에서 새 Hook을 신뢰하기 전에 사용자 범위 설정, Wrapper와 위임 대상 Adapter를 검토합니다. 프로젝트 신뢰는 권한 경계의 일부이며 중첩 Git 저장소에는 각각 별도 신뢰가 필요할 수 있습니다. 사용자별 Wrapper 경로와 신뢰 상태는 공개 저장소나 개인 프로젝트 오버레이에 기록하지 않습니다.
 
 ## 외부 Integration
 

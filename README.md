@@ -8,10 +8,13 @@
 
 - 역할, 권한, Runtime Binding, 공유·개인 표현 설정을 분리한 Agent Registry
 - 직접 Agent·Role·Project 및 선택적 작업 디렉터리 기반의 결정적 라우팅과 세션·디렉터리 범위의 담당자 연속성
+- 저장소 밖 개인 프로젝트 오버레이와 `active`·`hold`·`inventory_only` 상태, 프로젝트별 페르소나 우선 계층
+- 공유·개인 `presentation_policy`를 병합하되 권한과 검증 상태에는 영향을 주지 않는 표현 정책 계층
 - Task, Result, Handoff 및 Semantic Event 계약
 - 검증 정책, 상태 원장, Reality Scanner, 의존성 그래프, 업무 선택 및 Evidence Report
 - 재시도 상한, 검증 보류, 복구 절차와 실패 시 안전 중단
-- Codex CLI용 선택형 Runtime Adapter
+- 경고 가능한 선택 오류와 차단해야 하는 안전 오류를 구분하고, 경고가 난 쓰기 경로를 읽기 전용으로 낮추는 Codex CLI Adapter
+- Orca를 직접 실행하지 않는 Dispatch 계획과 Coordinator가 제공한 결과 수집 Adapter
 - 외부 쓰기 기본 차단, 명시적 승인 경계 및 합성 Fixture 기반 테스트
 
 ## 아키텍처
@@ -20,14 +23,15 @@
 | --- | --- |
 | Agent Runtime | 역할 등록, 라우팅, 대화 상태, Handoff 및 선택적 표현 정보 |
 | Portfolio Control Plane | 업무 계약, 상태, 현실 점검, 선택, 검증 정책, 근거 및 복구 |
-| Runtime Adapter | 공통 계약을 실제 에이전트 실행 환경에 연결 |
+| Codex Runtime Adapter | UserPromptSubmit 라우팅 Context, 사용자 정의 Agent 설정과 최소 상태 관리 |
+| Orca Planning Adapter | 개인 오버레이를 바탕으로 검토 가능한 실행 계획을 만들고 명시적으로 제공된 결과를 계약에 맞춰 수집 |
 | Optional Integration | 외부 서비스 연결. 기본 설치에 자격 증명이나 외부 서비스 접근은 필요하지 않음 |
 
 자세한 설명은 [아키텍처](docs/architecture.md)에서 확인할 수 있습니다.
 
 ## 요구 사항 및 설치
 
-Core는 Python 3.10 이상과 Python 표준 라이브러리만 사용합니다. 개발 검증은 Python 3.12에서 수행합니다. Codex Adapter를 사용하려면 Codex CLI, Git, Python이 별도로 필요합니다. 현재 Runtime 지원 범위와 검증 제한은 [Runtime Adapter 설명](docs/runtime-adapters.md)에 기록했습니다.
+Core는 Python 3.10 이상과 Python 표준 라이브러리만 사용합니다. 개발 검증은 Python 3.12에서 수행합니다. Codex Adapter를 사용하려면 Codex CLI, Git, Python이 별도로 필요합니다. 저장소 설정은 안정화된 `multi_agent_v2` 기능을 사용하며, Hook은 Codex 프로젝트 신뢰가 설정된 뒤에만 활성화됩니다. 현재 Runtime 지원 범위와 검증 제한은 [Runtime Adapter 설명](docs/runtime-adapters.md)에 기록했습니다.
 
 저장소를 복제한 뒤 루트 폴더에서 다음을 실행합니다.
 
@@ -49,6 +53,16 @@ Codex 세션에서 다음 선택 토큰을 사용자 요청에 포함하면 Hook
 - support:agent:validator — 지원 담당자 추가
 
 기본 프로젝트 라우트는 비어 있습니다. 실제 프로젝트 이름, 경로, 저장소와 프로젝트별 페르소나 배정은 저장소 밖의 개인 프로젝트 오버레이에만 둡니다. [오버레이 예제](.agents/project-overlay.personal.example.json)는 합성 `sample-*` 값만 포함합니다([Agent 설정](docs/agent-configuration.md#개인-프로젝트-오버레이) 참고). Hook은 담당자와 Runtime Binding을 선택해 짧은 Context를 제공합니다. 라우팅 자체는 실행이나 권한 부여가 아니며, Codex가 실제 하위 Agent를 시작했는지와 결과 근거를 따로 확인합니다.
+
+형식이 잘못됐거나 해석할 수 없는 선택은 고정 문구의 경고와 함께 무시합니다. 이때 결과가 구현 가능 Agent에 도달하면 해당 턴을 읽기 전용 기본 담당자로 낮추고 상태를 저장하지 않습니다. 반면 `hold` 프로젝트에서 구현 가능 Agent에 도달하려는 요청, 안전하지 않은 개인 파일·상태, 작업 디렉터리 식별 오류와 잘못된 Hook 입력은 계속 차단합니다. 자세한 표는 [Runtime Adapter의 경고와 차단](docs/runtime-adapters.md#userpromptsubmit-라우팅-경고와-차단)에 있습니다.
+
+MAI 저장소 밖에서 시작한 Codex 세션에도 같은 라우팅을 적용하려면 검토한 사용자 범위 Wrapper Hook이 필요합니다. 중복 실행 방지, MAI 체크아웃 부재 시 fail-open, 프로젝트별 신뢰와 중첩 Git 저장소의 별도 신뢰 조건은 [사용자 범위 Route Hook](docs/runtime-adapters.md#사용자-범위-route-hook)에 정리했습니다.
+
+## Orca 계획과 결과 수집
+
+`dispatch-plan`은 개인 프로젝트 오버레이의 상태·담당자·검증·수동 게이트·Runtime 설정을 읽어 delegation request, Worker spec과 제안 명령을 만들지만 Orca를 실행하지 않습니다. `ingest-orca-result`는 Coordinator가 명시적으로 제공한 receipt와 선택적 MAI 결과 보고서를 검증해 Handoff 상태로 변환하며 `reportPath`를 자동으로 열지 않습니다.
+
+보고서는 MAI의 delegation-result 계약을 따라야 하고 실제 상태, 동일한 식별자·범위, 검증과 작업 근거를 포함해야 합니다. Dispatch 추적 ID만으로는 완료를 수락하지 않습니다. 사용 순서와 안전 경계는 [Orca 계획 및 수집](docs/runtime-adapters.md#orca-계획-및-수집)을 확인하세요.
 
 ## 업무 위임과 검증
 
