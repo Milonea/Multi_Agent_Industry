@@ -17,6 +17,7 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from agent_runtime import __version__  # noqa: E402
 from agent_runtime.path_identity import is_within  # noqa: E402
 from agent_runtime.registry import AgentRegistry  # noqa: E402
 from agent_runtime.persona_layers import PersonaSettings, PersonaSettingsError  # noqa: E402
@@ -36,6 +37,11 @@ REQUIRED_FILES = (
     ".github/CI_SETUP.template.md",
     ".github/pull_request_template.md",
     ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
+    ".github/ISSUE_TEMPLATE/config.yml",
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".github/ISSUE_TEMPLATE/feature_request.yml",
+    "scripts/release_notes.py",
     "docs/architecture.md",
     "docs/getting-started.md",
     "docs/agent-configuration.md",
@@ -318,6 +324,26 @@ def validate_markdown_links() -> int:
     return count
 
 
+def validate_version() -> str:
+    """agent_runtime.__version__ must equal the newest released CHANGELOG section."""
+
+    from release_notes import ReleaseError, changelog_section, released_versions
+
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    versions = released_versions(changelog)
+    if not versions:
+        fail("CHANGELOG.md에 릴리스된 버전 섹션(## X.Y.Z)이 없습니다")
+    if versions[0] != __version__:
+        fail(f"agent_runtime.__version__({__version__})이 최신 CHANGELOG 릴리스 섹션({versions[0]})과 다릅니다")
+    if len(set(versions)) != len(versions):
+        fail("CHANGELOG.md에 중복된 릴리스 버전 섹션이 있습니다")
+    try:
+        changelog_section(changelog, __version__)
+    except ReleaseError as exc:
+        fail(f"CHANGELOG 릴리스 섹션 검사 실패: {exc}")
+    return __version__
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -327,6 +353,7 @@ def main() -> int:
     validate_policy_markers()
     validate_profile()
     validate_persona_settings()
+    version = validate_version()
     overlay_example_projects = validate_project_overlay_example()
     agent_count = validate_runtime_permissions()
     json_count = validate_json_files()
@@ -343,7 +370,7 @@ def main() -> int:
                 fail(f"TOML 파싱 실패: {path.relative_to(ROOT)} ({exc})")
             toml_count += 1
         toml_status = "PASS"
-    print(json.dumps({"status": "PASS", "agents": agent_count, "json_files": json_count, "markdown_links": link_count, "persona_settings": "PASS", "policy_integrity": "PASS", "project_overlay_example": overlay_example_projects, "runtime_permissions": "PASS", "toml_files": toml_count, "toml_syntax": toml_status}, ensure_ascii=False, sort_keys=True))
+    print(json.dumps({"status": "PASS", "agents": agent_count, "json_files": json_count, "markdown_links": link_count, "persona_settings": "PASS", "policy_integrity": "PASS", "project_overlay_example": overlay_example_projects, "runtime_permissions": "PASS", "toml_files": toml_count, "toml_syntax": toml_status, "version": version}, ensure_ascii=False, sort_keys=True))
     return 0
 
 

@@ -1,0 +1,51 @@
+name: 버그 보고
+description: 프레임워크가 문서와 다르게 동작하는 문제를 알려 주세요.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        실제 프롬프트, 대화 기록, 자격 증명, 개인 페르소나·프로젝트 설정, 로컬 절대 경로를 붙여 넣지 마세요.
+        재현에는 저장소의 sample- 예제나 합성 값을 사용해 주세요. 보안 문제는 SECURITY.md의 비공개 경로로 보고합니다.
+  - type: input
+    id: version
+    attributes:
+      label: 버전 또는 Commit
+      description: "`python -m agent_runtime --version` 출력 또는 Commit SHA"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영역
+      options:
+        - Agent Registry·라우팅
+        - Codex Hook Adapter
+        - Orca dispatch-plan·ingest
+        - 개인 페르소나·프로젝트 오버레이
+        - Portfolio Control Plane
+        - 문서·검사 스크립트
+        - 기타
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 환경
+      description: 운영체제, Python 버전, (해당하면) Codex CLI 또는 Orca 버전
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 재현 절차
+      description: 합성 입력으로 재현할 수 있는 최소 명령과 파일
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대 동작과 실제 동작
+      description: 오류 메시지는 개인 경로와 식별자를 지운 뒤 붙여 주세요.
+    validations:
+      required: true
