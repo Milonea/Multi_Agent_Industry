@@ -23,7 +23,7 @@
 
 Run records live outside every repository in `<private config>/runs/<task_id>/`
 (0700 directory, 0600 files) and are never overwritten: plan files, then
-`start.json`, then `finish.json`. They are kept until the user deletes them.
+`start.json`, then `finish.json` and up to `finish-5.json`. They are kept until the user deletes them.
 
 Execution boundary:
 - Orca is run only from an absolute executable path (--orca or ORCA_CLI_COMMAND),
@@ -466,12 +466,22 @@ def start(args, *, timeout: float = WORKER_START_TIMEOUT_SECONDS) -> dict:
             "next": f"End your turn. When Orca reports worker_done, run: delegate finish --task-id {args.task_id} --report <report>"}
 
 
+def _latest_finish(directory: Path) -> tuple[int, Path]:
+    records = [(1, directory / "finish.json")]
+    for path in directory.glob("finish-*.json"):
+        match = re.fullmatch(r"finish-([2-9][0-9]*|1[0-9]+)\.json", path.name)
+        if match:
+            records.append((int(match[1]), path))
+    return max(records, key=lambda item: item[0])
+
+
 def finish(args, *, timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
     from adapters.orca.result import map_result, read_json
     from .orca_dispatch import load_registry
 
     directory = None
     started = None
+    finish_number = 1
     if getattr(args, "task_id", None):
         if args.request or args.dispatch:
             raise DelegateError("use either --task-id or --request with --dispatch")
@@ -479,8 +489,16 @@ def finish(args, *, timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
         started = _read_record(directory / "start.json", "run record")
         if not isinstance(started, dict) or started.get("state") != "started":
             raise DelegateError("run record has no started worker for this task id")
-        if (directory / "finish.json").exists():
-            raise DelegateError("this task was already finished; see finish.json in the run record")
+        latest_number, latest_path = _latest_finish(directory)
+        if latest_path.exists():
+            latest = _read_record(latest_path, "run record")
+            if not isinstance(latest, dict) or latest.get("accepted") is not False:
+                raise DelegateError("this task was already finished; latest result is not rejected")
+            if latest_number >= 5:
+                raise DelegateError("maximum finish attempts (5) reached")
+            if not args.report:
+                raise DelegateError("--report is required to finish a rejected task again")
+            finish_number = latest_number + 1
         args.dispatch = started.get("dispatch_id")
         request = _read_record(directory / "delegation-request.json", "run record")
         if not isinstance(request, dict) or request.get("task_id") != args.task_id:
@@ -515,7 +533,7 @@ def finish(args, *, timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
     output["cleanup"] = cleanup(orca, args.dispatch, record, accepted=bool(output["accepted"]),
                                 mode=getattr(args, "cleanup", None) or "auto", start_record=started, timeout=timeout)
     if directory is not None:
-        _write_record(directory / "finish.json", {
+        _write_record(directory / ("finish.json" if finish_number == 1 else f"finish-{finish_number}.json"), {
             "schema_version": RUN_RECORD_SCHEMA, "task_id": args.task_id, "dispatch_id": args.dispatch,
             "finished_at": _now(), "accepted": output["accepted"], "status": output["result"]["status"],
             "handoff_status": output["handoff_status"], "valid_report": output["valid_report"],
@@ -527,7 +545,7 @@ def cleanup_task(args, *, timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
     """Retry cleanup for a finished, accepted task (for example after release_pending)."""
 
     directory = _task_directory(args.task_id)
-    finished = _read_record(directory / "finish.json", "run record")
+    finished = _read_record(_latest_finish(directory)[1], "run record")
     if not isinstance(finished, dict):
         raise DelegateError("this task has not been finished; run delegate finish first")
     if finished.get("accepted") is not True:
@@ -553,7 +571,7 @@ def _run_state(directory: Path) -> dict:
     """Local state of one run record, without Orca. No paths in the result."""
 
     started = _read_record(directory / "start.json", "run record")
-    finished = _read_record(directory / "finish.json", "run record")
+    finished = _read_record(_latest_finish(directory)[1], "run record")
     cleaned = _read_record(directory / "cleanup.json", "run record")
     task_id = directory.name
     entry = {"task_id": task_id, "state": None, "attention": False, "next": None, "reason": None}
@@ -588,7 +606,7 @@ def _run_state(directory: Path) -> dict:
         if finished.get("accepted") is not True:
             entry.update(state="not_accepted", attention=True,
                          reason="the result was not accepted; nothing was cleaned up",
-                         next="Review the result, then release the worker and remove its worktree manually if appropriate.")
+                         next=f"보고서를 고친 뒤 `delegate finish --task-id {task_id} --report <보고서>`로 다시 마무리")
         elif isinstance(cleaned, dict) or _cleanup_is_final(summary):
             entry["state"] = "done"
         elif summary.get("mode") == "keep":

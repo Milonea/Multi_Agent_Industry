@@ -14,8 +14,10 @@
 - `--execute`가 있으면 계획을 개인 실행 기록 디렉터리(개인 설정 디렉터리의 `runs/<task_id>/`, 0700/0600, 환경 변수 `MULTI_AGENT_INDUSTRY_RUNS_DIR`로 변경 가능)에 저장하고 `orchestration worker-start`로 Worker를 시작합니다. Orca의 Dispatch ID를 `start.json`에 기록하고, 시작 영수증의 Worktree를 읽을 수 있으면 당시 브랜치와 공통 Git 디렉터리도 정리 전용 개인 정보로 기록합니다. 이 정보는 명령 출력에 포함하지 않으며 Git을 읽지 못해도 시작은 성공으로 둡니다.
 - 같은 task_id의 실행 기록이 있으면 거부합니다. 재시도는 새 task_id를 씁니다. 계획에 `<repoId>` 같은 자리표시자가 남아 있으면 아무것도 쓰기 전에 거부합니다.
 - 시작이 실패하면 `start.json`에 `start_failed`와 Orca 오류 코드를 기록합니다. 시간 초과처럼 결과를 알 수 없으면 `start_unknown`을 기록합니다. 어느 경우에도 자동으로 다시 시작하지 않으며, `orca orchestration worker-list`로 먼저 확인해야 합니다.
-- 시작한 뒤에는 Coordinator가 턴을 끝내고, Orca가 `worker_done`으로 깨우면 `delegate finish --task-id <task_id> --report <보고서>`를 실행합니다. `finish`는 실행 기록에서 요청과 Dispatch ID를 찾고 결과 요약을 `finish.json`에 남깁니다. 같은 Task를 두 번 마무리하지 않습니다.
+- 시작한 뒤에는 Coordinator가 턴을 끝내고, Orca가 `worker_done`으로 깨우면 `delegate finish --task-id <task_id> --report <보고서>`를 실행합니다. `finish`는 실행 기록에서 요청과 Dispatch ID를 찾고 결과 요약을 `finish.json`에 남깁니다. 가장 최근 기록의 `accepted`가 `false`인 Task만 새 `--report`를 반드시 지정해 다시 마무리할 수 있습니다. 수락된 Task는 다시 마무리할 수 없습니다. 첫 기록은 `finish.json`, 이후는 `finish-2.json`부터 `finish-5.json`까지 별도 파일에 보존하며 총 5회까지 허용합니다. 재마무리에도 실행 Agent 일치·settled 확인과 자동 정리를 동일하게 적용합니다.
 - 실행 기록은 자동으로 지우지 않습니다.
+
+위임 spec의 보고 안내는 식별자 필드와 `scope`를 예제 그대로 복사하도록 요구합니다. 실제 수행 범위는 `summary`, `evidence`, `remaining_work`에 설명합니다.
 
 `delegate finish`는 기본값 `--cleanup auto`로 정리까지 합니다. `--cleanup keep`이면 아무것도 정리하지 않습니다.
 
@@ -26,9 +28,9 @@
 5. 모두 만족하면 `worktree rm --delete-branch`로 지웁니다. Orca는 병합을 증명할 수 없는 브랜치는 남깁니다.
 6. Worktree가 `removed` 또는 `already_removed`가 된 뒤에는 시작할 때 기록한 원래 브랜치를 별도로 확인합니다. `main`·`master`와 원격 HEAD가 가리키는 저장소 기본 브랜치는 항상 남깁니다. 그 밖의 브랜치가 남아 있고 어떤 Worktree에도 체크아웃되지 않았으며 `rev-list --count <branch> --not --remotes`가 0일 때만 `git branch -d`로 안전 삭제합니다. 강제 삭제는 하지 않으며, 조건을 증명할 수 없으면 이유와 함께 남깁니다. 원래 브랜치 정보가 없는 이전 실행 기록은 `not_recorded`로 처리합니다.
 
-결과는 출력과 `finish.json`의 `cleanup`(`released`, `release_state`, `worktree`: `removed`·`already_removed`·`none`·`kept`, `reason`, `initial_branch`: `deleted`·`kept`·`absent`·`not_recorded`, `initial_branch_reason`)에 남고 Worktree 경로와 브랜치 이름은 포함하지 않습니다. 보고서는 정리 전에 읽으므로, Worktree 안의 무시된 경로에 둔 보고서 파일은 정리와 함께 지워질 수 있습니다. 정리가 끝나지 않았으면(`release_pending`, 안전 조건을 아직 만족하지 않은 원래 브랜치 등) 나중에 `delegate cleanup --task-id <task_id>`로 다시 시도합니다. 정리가 끝나면 `cleanup.json`을 남기고 더 이상 실행하지 않습니다.
+결과는 출력과 가장 최근 마무리 기록의 `cleanup`(`released`, `release_state`, `worktree`: `removed`·`already_removed`·`none`·`kept`, `reason`, `initial_branch`: `deleted`·`kept`·`absent`·`not_recorded`, `initial_branch_reason`)에 남고 Worktree 경로와 브랜치 이름은 포함하지 않습니다. 보고서는 정리 전에 읽으므로, Worktree 안의 무시된 경로에 둔 보고서 파일은 정리와 함께 지워질 수 있습니다. 정리가 끝나지 않았으면(`release_pending`, 안전 조건을 아직 만족하지 않은 원래 브랜치 등) 나중에 `delegate cleanup --task-id <task_id>`로 다시 시도합니다. 정리가 끝나면 `cleanup.json`을 남기고 더 이상 실행하지 않습니다.
 
-`python -m agent_runtime delegate status [--task-id <task_id>] [--offline] [--orca <절대 경로>]`는 실행 기록을 최신 task_id 순으로 보여 줍니다. 각 항목의 `state`, 사람이 확인해야 하는지(`attention`), 이유(`reason`), 다음 명령(`next`)을 출력하며 경로는 포함하지 않습니다.
+`python -m agent_runtime delegate status [--task-id <task_id>] [--offline] [--orca <절대 경로>]`는 실행 기록을 최신 task_id 순으로 보여 줍니다. `status`와 `cleanup`은 같은 Task에서 번호가 가장 큰 마무리 기록을 사용합니다(`finish.json`은 첫 번째 기록). 수락되지 않은 Task의 `next`는 보고서를 고친 뒤 `delegate finish --task-id <task_id> --report <보고서>`로 다시 마무리하도록 안내합니다. 각 항목의 `state`, 사람이 확인해야 하는지(`attention`), 이유(`reason`), 다음 명령(`next`)을 출력하며 경로는 포함하지 않습니다.
 
 | state | attention | 의미와 다음 행동 |
 | --- | --- | --- |

@@ -173,6 +173,7 @@ class OrcaTests(unittest.TestCase):
         self.assertIn('Optional schema fields may be omitted', report_section)
         self.assertIn('ignored scratch path, or in a temp directory', report_section)
         self.assertIn('Before worker_done', report_section)
+        self.assertIn('Copy every identity field and `scope` exactly as shown in the example; do not rephrase, narrow or extend them. Describe what you actually covered in `summary`, `evidence` or `remaining_work` instead.', report_section)
         self.assertIn('--report-path', report_section)
         required_text = report_section.split('required top-level fields: ', 1)[1].split('.\n', 1)[0]
         self.assertEqual(json.loads(required_text), schema['required'])
