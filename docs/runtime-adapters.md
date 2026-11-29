@@ -62,7 +62,7 @@ Orca 조회는 끝나지 않은 Task(`running`)에만 읽기 전용 `worker-show
 | failed | failed |
 | stopReason lost/exited/unverifiable | blocked |
 
-Coordinator가 receipt의 `runtime_executed`를 boolean true로 명시해야 실행으로 인정합니다(기본 false). Dispatch 추적 근거는 작업 근거를 대체하지 않으며 추적 ID만 있는 결과는 수락하지 않습니다. 근거 없는 completed report는 partial로 낮추고 Handoff에서 거부합니다. holding은 Handoff에서 blocked로 전달합니다. receipt body는 요약에 복사하지 않습니다. spec 헤더는 프로젝트와 담당 Agent를 함께 명시하므로 Worker Hook이 계획된 담당자를 선택합니다.
+Coordinator가 receipt의 `runtime_executed`를 boolean true로 명시해야 실행으로 인정합니다(기본 false). Dispatch 추적 근거는 작업 근거를 대체하지 않으며 추적 ID만 있는 결과는 수락하지 않습니다. 근거 없는 completed report는 partial로 낮추고 Handoff에서 거부합니다. holding은 Handoff에서 blocked로 전달합니다. receipt body는 요약에 복사하지 않습니다. spec 첫 줄(`Route: project:<id> @agent:<id>`)이 프로젝트와 담당 Agent를 라우팅 토큰으로만 명시하므로 Worker Hook이 계획된 담당자와 페르소나를 선택합니다. `Project:`·`Agent:` 같은 레이블은 그 자체가 빈 선택 토큰으로 읽혀 경고가 나고, 구현 가능 Agent는 읽기 전용 coordinator로 낮아지므로 쓰지 않습니다.
 
 Worker와 Coordinator는 다음 보고 경계를 지켜야 합니다.
 
