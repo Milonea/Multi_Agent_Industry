@@ -120,10 +120,19 @@ def _expected_argv(wrapper_path: Path, host: str) -> list[str]:
     return ["python3", str(wrapper_path), *HOSTS[host][2].split()]
 
 
-def _registered(hooks: dict, wrapper_path: Path, host: str = "codex") -> bool:
-    """True only when a hook runs exactly this wrapper with exactly this host's arguments."""
+def _required_fields(host: str) -> dict:
+    """Fields a registered entry must carry to count as current (Claude: fail closed)."""
+
+    if host == "claude":
+        return {"type": "command", "timeout": CLAUDE_HOOK_TIMEOUT, "onFailure": CLAUDE_ON_FAILURE}
+    return {}
+
+
+def _matching_hooks(hooks: dict, wrapper_path: Path, host: str) -> list[dict]:
+    """Hook entries that run exactly this wrapper with exactly this host's arguments."""
 
     expected = _expected_argv(wrapper_path, host)
+    found = []
     for group in hooks["hooks"].get("UserPromptSubmit", []):
         for hook in group.get("hooks", []):
             command = hook.get("command") if isinstance(hook, dict) else None
@@ -134,8 +143,16 @@ def _registered(hooks: dict, wrapper_path: Path, host: str = "codex") -> bool:
             except ValueError:
                 continue
             if argv == expected:
-                return True
-    return False
+                found.append(hook)
+    return found
+
+
+def _registered(hooks: dict, wrapper_path: Path, host: str = "codex") -> bool:
+    """True only for an exact command that also carries the host's required fields."""
+
+    required = _required_fields(host)
+    return any(all(hook.get(key) == value for key, value in required.items())
+               for hook in _matching_hooks(hooks, wrapper_path, host))
 
 
 def plan_install(*, codex_home: Path | None = None, config_dir: Path | None = None,
@@ -194,20 +211,28 @@ def apply_install(plan: InstallPlan) -> dict:
         os.chmod(plan.wrapper_path.parent, 0o700)
         _atomic_write(plan.wrapper_path, plan.wrapper_text, 0o600)
         changes.append("wrapper")
-    if not plan.hook_registered:
-        plan.hooks_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        label = HOSTS[plan.host][1]
-        # Re-read the latest file: another tool may have changed it since planning.
-        before = plan.hooks_path.read_bytes() if plan.hooks_path.exists() else None
-        latest = _load_hooks(plan.hooks_path, label)
-        if not _registered(latest, plan.wrapper_path, plan.host):
-            mode = 0o600
-            if before is not None:
-                mode = plan.hooks_path.stat().st_mode & 0o777
-                backup = plan.hooks_path.with_name(f"{plan.hooks_path.name}.mai-backup-{time.strftime('%Y%m%d%H%M%S')}")
-                _exclusive_write(backup, before)
-                changes.append("backup")
-            # Append only: existing groups keep their index, so their trust stays valid.
+    # Always decide from the latest file, whatever the plan saw: another tool may have
+    # changed it since planning, including removing a previously registered hook.
+    plan.hooks_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    label = HOSTS[plan.host][1]
+    before = plan.hooks_path.read_bytes() if plan.hooks_path.exists() else None
+    latest = _load_hooks(plan.hooks_path, label)
+    if not _registered(latest, plan.wrapper_path, plan.host):
+        mode = 0o600
+        if before is not None:
+            mode = plan.hooks_path.stat().st_mode & 0o777
+            backup = plan.hooks_path.with_name(f"{plan.hooks_path.name}.mai-backup-{time.strftime('%Y%m%d%H%M%S')}")
+            _exclusive_write(backup, before)
+            changes.append("backup")
+        outdated = _matching_hooks(latest, plan.wrapper_path, plan.host) if plan.host == "claude" else []
+        if outdated:
+            # Claude Code keeps no per-index trust, so an older entry is upgraded in place
+            # instead of adding a second, possibly fail-open copy.
+            for hook in outdated:
+                hook.update(_required_fields(plan.host))
+            changes.append("upgraded")
+        else:
+            # Append only: existing groups keep their index, so Codex trust stays valid.
             if plan.host == "claude":
                 entry = {"type": "command", "command": plan.command, "timeout": CLAUDE_HOOK_TIMEOUT,
                          "onFailure": CLAUDE_ON_FAILURE}
@@ -215,11 +240,17 @@ def apply_install(plan: InstallPlan) -> dict:
                 entry = {"type": "command", "command": plan.command, "timeout": HOOK_TIMEOUT,
                          "statusMessage": STATUS_MESSAGE}
             latest["hooks"].setdefault("UserPromptSubmit", []).append({"hooks": [entry]})
-            current = plan.hooks_path.read_bytes() if plan.hooks_path.exists() else None
-            if current != before:
-                raise HookInstallError(f"{label} changed during install; nothing was written, run the command again")
-            _atomic_write(plan.hooks_path, json.dumps(latest, ensure_ascii=False, indent=2) + "\n", mode)
-            changes.append(plan.hooks_path.name)
+        text = json.dumps(latest, ensure_ascii=False, indent=2) + "\n"
+        # Plain files offer no cross-tool lock: keep the unchecked window to the
+        # compare-and-replace below, and verify the result afterwards.
+        current = plan.hooks_path.read_bytes() if plan.hooks_path.exists() else None
+        if current != before:
+            raise HookInstallError(f"{label} changed during install; nothing was written, run the command again")
+        _atomic_write(plan.hooks_path, text, mode)
+        if plan.hooks_path.read_bytes() != text.encode("utf-8"):
+            raise HookInstallError(f"{label} was changed by another program right after the install; "
+                                   "check it and run the command again")
+        changes.append(plan.hooks_path.name)
     registered = plan.hooks_path.name in changes
     return {"changed": changes, "trust_review_required": registered and plan.host == "codex",
             "restart_required": registered and plan.host == "claude"}

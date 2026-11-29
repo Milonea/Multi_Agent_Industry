@@ -218,10 +218,51 @@ class CodexHookInstallTests(unittest.TestCase):
         for command, expected in ((f'python3 "{wrapper}" --host claude --unexpected', False),
                                   (f"python3 '{wrapper}' --host claude", True),
                                   (f'python3 "{wrapper}.bak" --host claude', False)):
-            claude = self.claude_settings({"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": command}]}]}})
+            entry = {"type": "command", "command": command, "timeout": 20, "onFailure": "block"}
+            claude = self.claude_settings({"hooks": {"UserPromptSubmit": [{"hooks": [entry]}]}})
             with self.subTest(command=command):
                 self.assertEqual(plan_install(host="claude", claude_config_dir=claude,
                                               config_dir=self.config_dir).hook_registered, expected)
+
+    def test_outdated_claude_entry_is_upgraded_in_place(self):
+        wrapper = self.config_dir / "tools" / "global_route_hook.py"
+        old = {"hooks": [{"type": "command", "command": f'python3 "{wrapper}" --host claude', "timeout": 10}]}
+        claude = self.claude_settings({"hooks": {"UserPromptSubmit": [OTHER_GROUP, old]}})
+        plan = plan_install(host="claude", claude_config_dir=claude, config_dir=self.config_dir)
+        self.assertFalse(plan.hook_registered)  # a fail-open entry is not current
+        result = apply_install(plan)
+        self.assertIn("upgraded", result["changed"])
+        groups = json.loads((claude / "settings.json").read_text(encoding="utf-8"))["hooks"]["UserPromptSubmit"]
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(groups[0], OTHER_GROUP)
+        self.assertEqual(groups[1]["hooks"][0], {"type": "command", "command": f'python3 "{wrapper}" --host claude',
+                                                 "timeout": 20, "onFailure": "block"})
+        self.assertTrue(plan_install(host="claude", claude_config_dir=claude, config_dir=self.config_dir).up_to_date)
+
+    def test_hook_removed_after_planning_is_restored(self):
+        claude = self.claude_settings({"hooks": {}})
+        apply_install(plan_install(host="claude", claude_config_dir=claude, config_dir=self.config_dir))
+        plan = plan_install(host="claude", claude_config_dir=claude, config_dir=self.config_dir)
+        self.assertTrue(plan.hook_registered)
+        (claude / "settings.json").write_text(json.dumps({"theme": "other", "hooks": {}}), encoding="utf-8")
+        apply_install(plan)
+        data = json.loads((claude / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["theme"], "other")
+        self.assertEqual(len(data["hooks"]["UserPromptSubmit"]), 1)
+
+    def test_write_after_replace_is_detected(self):
+        claude = self.claude_settings({"hooks": {}})
+        plan = plan_install(host="claude", claude_config_dir=claude, config_dir=self.config_dir)
+        original = codex_hook_install._atomic_write
+
+        def write_then_race(path, text, mode):
+            original(path, text, mode)
+            if path.name == "settings.json":
+                path.write_text(json.dumps({"theme": "late", "hooks": {}}), encoding="utf-8")
+
+        with patch.object(codex_hook_install, "_atomic_write", side_effect=write_then_race):
+            with self.assertRaisesRegex(HookInstallError, "changed by another program"):
+                apply_install(plan)
 
     def test_cli_check_reports_status(self):
         command = [sys.executable, "-m", "agent_runtime", "install-codex-hook", "--codex-home", str(self.codex_home), "--check"]
