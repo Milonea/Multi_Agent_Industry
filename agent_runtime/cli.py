@@ -172,7 +172,13 @@ def main(argv: list[str] | None = None) -> int:
     finish.add_argument('--dispatch', help='Orca dispatch id (ctx_...) (without --task-id)')
     finish.add_argument('--report', help='Reviewed delegation-result report file')
     finish.add_argument('--orca', help='Absolute path of the Orca executable (default: ORCA_CLI_COMMAND)')
+    finish.add_argument('--cleanup', choices=('auto', 'keep'), default='auto',
+                        help='auto: after an accepted result release the worker and remove its clean new worktree')
     finish.set_defaults(run=run_delegate)
+    clean = delegate_commands.add_parser('cleanup', help='Retry cleanup for a finished, accepted task')
+    clean.add_argument('--task-id', required=True)
+    clean.add_argument('--orca', help='Absolute path of the Orca executable (default: ORCA_CLI_COMMAND)')
+    clean.set_defaults(run=run_delegate)
     def run_hook_install(args):
         from .codex_hook_install import run as run_install
         return run_install(args)

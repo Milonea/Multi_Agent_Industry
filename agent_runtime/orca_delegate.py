@@ -7,6 +7,14 @@
   (`orchestration worker-show`), builds the receipt from Orca's own facts instead of
   a hand-written one, checks that the agent Orca actually launched matches the
   request, and maps the result with the existing ingest logic.
+- Cleanup (stage 3, `--cleanup auto` by default): after an accepted result only,
+  release the worker (`orchestration worker-release`), then remove the worker's
+  worktree (`worktree rm --delete-branch`) only when Orca created it as a new
+  top-level worktree for this worker, it is a git worktree root outside the MAI
+  checkout and the caller's directory, it has no uncommitted or untracked changes,
+  and its HEAD has no commits missing from every remote. The checks use read-only
+  git commands. Anything uncertain keeps the worktree and reports why.
+  `delegate cleanup --task-id` retries cleanup for a finished task.
 
 Run records live outside every repository in `<private config>/runs/<task_id>/`
 (0700 directory, 0600 files) and are never overwritten: plan files, then
@@ -29,7 +37,13 @@ import re
 import subprocess
 import sys
 
-ALLOWED_SUBCOMMANDS = {("orchestration", "worker-show"), ("orchestration", "worker-start")}
+ALLOWED_SUBCOMMANDS = {
+    ("orchestration", "worker-show"), ("orchestration", "worker-start"),
+    ("orchestration", "worker-release"), ("worktree", "rm"),
+}
+GIT_TIMEOUT_SECONDS = 30
+_RELEASE_DONE = {"released", "already_released", "retained"}
+_FINAL_WORKTREE_STATES = {"removed", "already_removed", "none"}
 ORCA_TIMEOUT_SECONDS = 30
 # Orca waits up to 60 s for the worker's agent; never time out before Orca does.
 WORKER_START_TIMEOUT_SECONDS = 150
@@ -139,6 +153,110 @@ def receipt_from_facts(facts: dict) -> dict:
         # Settled without a recognised outcome: never promote it to completion.
         receipt["stopReason"] = "unverifiable"
     return receipt
+
+
+def created_worktree_path(record: dict) -> Path | None:
+    """Path of the top-level worktree Orca created for this worker, if any. Private."""
+
+    effects = _get(record, "worker", "effects")
+    for effect in effects if isinstance(effects, list) else []:
+        if (isinstance(effect, dict) and effect.get("kind") == "worktree"
+                and effect.get("action") == "created_top_level" and isinstance(effect.get("id"), str)):
+            _, separator, location = effect["id"].partition("::")
+            if separator and location and Path(location).is_absolute():
+                return Path(location)
+    return None
+
+
+def _git(path: Path, arguments: list[str]) -> str:
+    import shutil
+    git = shutil.which("git")
+    if git is None:
+        raise DelegateError("git is not available for the cleanup checks")
+    environment = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
+    try:
+        completed = subprocess.run([git, "-C", str(path), *arguments], capture_output=True, check=False,
+                                   timeout=GIT_TIMEOUT_SECONDS, env=environment, shell=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise DelegateError("git cleanup check could not run") from exc
+    if completed.returncode != 0:
+        raise DelegateError("git cleanup check failed")
+    return completed.stdout.decode("utf-8", errors="replace")
+
+
+def worktree_removal_blocker(path: Path) -> str | None:
+    """Return why the worktree must be kept, or None when removal is safe."""
+
+    from .delegation_contract import ROOT
+    from .path_identity import is_within
+
+    if path.is_symlink() or not path.is_dir():
+        return "worktree is not a plain directory"
+    resolved = path.resolve()
+    if is_within(resolved, ROOT) or is_within(ROOT, resolved):
+        return "worktree overlaps the Multi Agent Industry checkout"
+    if is_within(Path.cwd(), resolved):
+        return "the current directory is inside the worktree"
+    top = Path(_git(path, ["rev-parse", "--show-toplevel"]).strip())
+    try:
+        same_root = os.path.samefile(top, resolved)
+    except OSError:
+        same_root = False
+    if not same_root:
+        return "path is not a git worktree root"
+    if _git(path, ["status", "--porcelain=v1", "--untracked-files=all"]).strip():
+        return "worktree has uncommitted or untracked changes"
+    if _git(path, ["rev-list", "--count", "HEAD", "--not", "--remotes"]).strip() != "0":
+        return "worktree branch has commits that are on no remote"
+    return None
+
+
+def cleanup(orca: Path, dispatch_id: str, record: dict, *, accepted: bool, mode: str = "auto",
+            timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
+    """Release and remove only what is provably safe. Never raises; reports instead."""
+
+    summary = {"mode": mode, "released": False, "release_state": None, "worktree": "kept", "reason": None}
+    if mode == "keep":
+        summary["reason"] = "cleanup disabled (--cleanup keep)"
+        return summary
+    if not accepted:
+        summary["reason"] = "result was not accepted; nothing was cleaned up"
+        return summary
+    try:
+        returncode, payload = invoke_orca(orca, ("orchestration", "worker-release"), ["--dispatch", dispatch_id],
+                                          timeout=timeout)
+        state = _get(payload, "result", "state")
+        summary["release_state"] = _identifier(state)
+        if returncode != 0 or payload.get("ok") is not True or state not in _RELEASE_DONE:
+            summary["reason"] = "worker release did not complete; the worktree was kept"
+            return summary
+        summary["released"] = state in {"released", "already_released"}
+        path = created_worktree_path(record)
+        if path is None:
+            summary["worktree"] = "none"
+            return summary
+        if not path.exists() and not path.is_symlink():
+            summary["worktree"] = "already_removed"
+            return summary
+        blocker = worktree_removal_blocker(path)
+        if blocker is not None:
+            summary["reason"] = blocker
+            return summary
+        returncode, payload = invoke_orca(orca, ("worktree", "rm"), ["--worktree", "path:" + str(path), "--delete-branch"],
+                                          timeout=timeout)
+        if returncode == 0 and payload.get("ok") is True:
+            summary["worktree"] = "removed"
+        else:
+            summary["reason"] = "Orca did not remove the worktree"
+    except DelegateError as exc:
+        summary["reason"] = str(exc)
+    except (OSError, ValueError):
+        summary["reason"] = "cleanup could not complete; the worktree was kept"
+    return summary
+
+
+def _cleanup_is_final(summary: dict) -> bool:
+    return summary.get("worktree") in _FINAL_WORKTREE_STATES and summary.get("release_state") in _RELEASE_DONE
 
 
 def runs_directory() -> Path:
@@ -278,18 +396,46 @@ def finish(args, *, timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
         output["accepted"] = False
         output["reason"] = refusal
     output["orca_facts"] = {key: facts[key] for key in ("outcome", "liveness", "runtime_agent", "runtime_executed", "settled")}
+    output["cleanup"] = cleanup(orca, args.dispatch, record, accepted=bool(output["accepted"]),
+                                mode=getattr(args, "cleanup", None) or "auto", timeout=timeout)
     if directory is not None:
         _write_record(directory / "finish.json", {
             "schema_version": RUN_RECORD_SCHEMA, "task_id": args.task_id, "dispatch_id": args.dispatch,
             "finished_at": _now(), "accepted": output["accepted"], "status": output["result"]["status"],
             "handoff_status": output["handoff_status"], "valid_report": output["valid_report"],
-            "orca_facts": output["orca_facts"]})
+            "orca_facts": output["orca_facts"], "cleanup": output["cleanup"]})
     return output
+
+
+def cleanup_task(args, *, timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
+    """Retry cleanup for a finished, accepted task (for example after release_pending)."""
+
+    directory = _task_directory(args.task_id)
+    finished = _read_record(directory / "finish.json", "run record")
+    if not isinstance(finished, dict):
+        raise DelegateError("this task has not been finished; run delegate finish first")
+    if finished.get("accepted") is not True:
+        raise DelegateError("this task's result was not accepted; clean it up manually after review")
+    if (directory / "cleanup.json").exists() or _cleanup_is_final(finished.get("cleanup") or {}):
+        raise DelegateError("this task was already cleaned up")
+    dispatch_id = finished.get("dispatch_id")
+    if _ID_RE.fullmatch(dispatch_id or "") is None:
+        raise DelegateError("run record has an invalid dispatch identifier")
+    orca = resolve_orca(args.orca)
+    record = run_orca(orca, ("orchestration", "worker-show"), ["--dispatch", dispatch_id, "--full"], timeout=timeout)
+    if not dispatch_facts(record, dispatch_id)["settled"]:
+        raise DelegateError("worker has not settled")
+    summary = cleanup(orca, dispatch_id, record, accepted=True, timeout=timeout)
+    if _cleanup_is_final(summary):
+        _write_record(directory / "cleanup.json", {"schema_version": RUN_RECORD_SCHEMA, "task_id": args.task_id,
+                                                   "dispatch_id": dispatch_id, "cleaned_at": _now(), "cleanup": summary})
+    return {"task_id": args.task_id, "cleanup": summary}
 
 
 def run(args) -> int:
     try:
-        output = start(args) if args.delegate_command == "start" else finish(args)
+        command = {"start": start, "finish": finish, "cleanup": cleanup_task}[args.delegate_command]
+        output = command(args)
     except DelegateError as exc:
         print("Command refused: " + str(exc), file=sys.stderr)
         return 1

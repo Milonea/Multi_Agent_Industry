@@ -11,18 +11,22 @@ import unittest
 from unittest.mock import patch
 
 from agent_runtime.orca_delegate import (
-    DelegateError, dispatch_facts, finish, receipt_from_facts, resolve_orca, run_orca, start,
+    DelegateError, cleanup_task, dispatch_facts, finish, receipt_from_facts, resolve_orca, run_orca, start,
 )
 from agent_runtime.orca_dispatch import plan
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# Logs every call and answers from <FAKE_ORCA_DIR>/<command>-<subcommand>.json (else default.json).
 FAKE_ORCA = '''import json, os, sys, time
-starting = "worker-start" in sys.argv[1:3]
-with open(os.environ["FAKE_ORCA_START_ARGV" if starting else "FAKE_ORCA_ARGV"], "w", encoding="utf-8") as stream:
-    json.dump(sys.argv[1:], stream)
+directory = os.environ["FAKE_ORCA_DIR"]
+with open(os.path.join(directory, "calls.jsonl"), "a", encoding="utf-8") as stream:
+    stream.write(json.dumps(sys.argv[1:]) + "\\n")
 time.sleep(float(os.environ.get("FAKE_ORCA_SLEEP", "0")))
-with open(os.environ["FAKE_ORCA_START_RESPONSE" if starting else "FAKE_ORCA_RESPONSE"], "rb") as stream:
+response = os.path.join(directory, "-".join(sys.argv[1:3]) + ".json")
+if not os.path.exists(response):
+    response = os.path.join(directory, "default.json")
+with open(response, "rb") as stream:
     sys.stdout.buffer.write(stream.read())
 sys.exit(int(os.environ.get("FAKE_ORCA_EXIT", "0")))
 '''
@@ -61,10 +65,7 @@ class DelegateTestBase(unittest.TestCase):
         objective.write_text("Inspect synthetic fixtures", encoding="utf-8")
         env = patch.dict(os.environ, {"MULTI_AGENT_INDUSTRY_PROJECT_OVERLAY": str(overlay),
                                       "MULTI_AGENT_INDUSTRY_PERSONA_SETTINGS": str(self.root / "absent.json"),
-                                      "FAKE_ORCA_ARGV": str(self.root / "argv.json"),
-                                      "FAKE_ORCA_RESPONSE": str(self.root / "response.json"),
-                                      "FAKE_ORCA_START_ARGV": str(self.root / "start-argv.json"),
-                                      "FAKE_ORCA_START_RESPONSE": str(self.root / "start-response.json"),
+                                      "FAKE_ORCA_DIR": str(self.root / "fake"),
                                       "MULTI_AGENT_INDUSTRY_RUNS_DIR": str(self.root / "private" / "runs")})
         env.start()
         self.addCleanup(env.stop)
@@ -74,6 +75,11 @@ class DelegateTestBase(unittest.TestCase):
                                                output_dir=None, orca_repo_id=None))["request"]
         self.request_path = self.root / "request.json"
         self.request_path.write_text(json.dumps(self.request), encoding="utf-8")
+        self.fake = self.root / "fake"
+        self.fake.mkdir()
+        self.answer("default", {"ok": False})
+        self.answer("orchestration-worker-release", {"ok": True, "result": {"state": "released"}})
+        self.answer("worktree-rm", {"ok": True, "result": {}})
         script = self.root / "fake_orca.py"
         script.write_text(FAKE_ORCA, encoding="utf-8")
         if os.name == "nt":
@@ -85,9 +91,17 @@ class DelegateTestBase(unittest.TestCase):
             self.orca.chmod(0o755)
         self.respond(settled_record())
 
+    def answer(self, key, payload):
+        text = payload if isinstance(payload, str) else json.dumps(payload)
+        (self.fake / f"{key}.json").write_text(text, encoding="utf-8")
+
     def respond(self, record, ok=True):
-        payload = {"ok": ok, "result": record}
-        (self.root / "response.json").write_text(json.dumps(payload), encoding="utf-8")
+        self.answer("orchestration-worker-show", {"ok": ok, "result": record})
+
+    def calls(self, key=None):
+        log = self.fake / "calls.jsonl"
+        lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        return [argv for argv in map(json.loads, lines) if key is None or "-".join(argv[:2]) == key]
 
     def report(self, **changes):
         report = {k: deepcopy(self.request[k]) for k in
@@ -114,7 +128,7 @@ class DelegateFinishTests(DelegateTestBase):
         self.assertEqual(output["result"]["status"], "completed")
         self.assertEqual(output["orca_facts"], {"outcome": "succeeded", "liveness": "exited", "runtime_agent": "codex",
                                                 "runtime_executed": True, "settled": True})
-        argv = json.loads((self.root / "argv.json").read_text(encoding="utf-8"))
+        argv = self.calls("orchestration-worker-show")[0]
         self.assertEqual(argv, ["orchestration", "worker-show", "--environment", "local",
                                 "--dispatch", "ctx_sample01", "--full", "--json"])
         self.assertNotIn("/path/to/sample-worktree", json.dumps(output))
@@ -156,7 +170,7 @@ class DelegateFinishTests(DelegateTestBase):
         self.respond(settled_record(), ok=False)
         with self.assertRaisesRegex(DelegateError, "refused"):
             finish(self.args())
-        (self.root / "response.json").write_text("not json", encoding="utf-8")
+        self.answer("orchestration-worker-show", "not json")
         with self.assertRaisesRegex(DelegateError, "invalid JSON"):
             finish(self.args())
 
@@ -169,7 +183,7 @@ class DelegateFinishTests(DelegateTestBase):
             resolve_orca(str(self.root / "missing-orca"))
         with patch.dict(os.environ, {"ORCA_CLI_COMMAND": str(self.orca)}):
             self.assertEqual(resolve_orca(None), self.orca)
-        for subcommand in (("orchestration", "worker-stop"), ("orchestration", "reset"), ("worktree", "rm")):
+        for subcommand in (("orchestration", "worker-stop"), ("orchestration", "reset"), ("orchestration", "send"), ("worktree", "create")):
             with self.subTest(subcommand=subcommand), self.assertRaisesRegex(DelegateError, "not allowed"):
                 run_orca(self.orca, subcommand, [])
         with patch.dict(os.environ, {"FAKE_ORCA_SLEEP": "5"}), self.assertRaisesRegex(DelegateError, "in time"):
@@ -200,7 +214,7 @@ class DelegateStartTests(DelegateTestBase):
         return argparse.Namespace(**values)
 
     def start_response(self, payload):
-        (self.root / "start-response.json").write_text(json.dumps(payload), encoding="utf-8")
+        self.answer("orchestration-worker-start", payload)
 
     def run_dir(self, task_id="20261129-start-task"):
         return self.root / "private" / "runs" / task_id
@@ -210,7 +224,7 @@ class DelegateStartTests(DelegateTestBase):
         self.assertFalse(output["executed"])
         self.assertEqual(output["argv"][:3], ["orca", "orchestration", "worker-start"])
         self.assertFalse((self.root / "private").exists())
-        self.assertFalse((self.root / "start-argv.json").exists())
+        self.assertEqual(self.calls("orchestration-worker-start"), [])
 
     def test_execute_records_and_finish_by_task_id(self):
         self.start_response({"ok": True, "result": {"dispatchId": "ctx_sample01", "taskId": "task_sample01",
@@ -226,7 +240,7 @@ class DelegateStartTests(DelegateTestBase):
             self.assertEqual((directory / "start.json").stat().st_mode & 0o777, 0o600)
         record = json.loads((directory / "start.json").read_text(encoding="utf-8"))
         self.assertEqual((record["state"], record["dispatch_id"], record["runtime_agent"]), ("started", "ctx_sample01", "codex"))
-        argv = json.loads((self.root / "start-argv.json").read_text(encoding="utf-8"))
+        argv = self.calls("orchestration-worker-start")[0]
         self.assertEqual(argv[:4], ["orchestration", "worker-start", "--environment", "local"])
         self.assertEqual(argv[-1], "--json")
         self.assertEqual(argv[argv.index("--spec-file") + 1], str(directory / "task-spec.txt"))
@@ -272,9 +286,110 @@ class DelegateStartTests(DelegateTestBase):
         with self.assertRaisesRegex(DelegateError, "not configured"):
             start(self.start_args(orca=None))
         self.assertFalse((self.root / "private").exists())
-        self.assertFalse((self.root / "start-argv.json").exists())
+        self.assertEqual(self.calls("orchestration-worker-start"), [])
         with self.assertRaisesRegex(DelegateError, "either --task-id"):
             finish(argparse.Namespace(task_id="20261129-start-task", request="x", dispatch=None, report=None, orca=None))
+
+
+def git(*arguments, cwd=None):
+    subprocess.run(["git", "-c", "user.name=Sample", "-c", "user.email=sample@example.invalid",
+                    "-c", "init.defaultBranch=main", *arguments], cwd=cwd, check=True, capture_output=True)
+
+
+class DelegateCleanupTests(DelegateTestBase):
+    """Cleanup uses real temporary git repositories and the fake Orca."""
+
+    def worktree(self, *, untracked=False, unpushed=False):
+        origin, worktree = self.root / "origin.git", self.root / "worker-worktree"
+        git("init", "--bare", str(origin))
+        git("clone", str(origin), str(worktree))
+        (worktree / "README.md").write_text("sample\n", encoding="utf-8")
+        git("add", "README.md", cwd=worktree)
+        git("commit", "-m", "sample", cwd=worktree)
+        git("push", "origin", "HEAD", cwd=worktree)
+        if untracked:
+            (worktree / "notes.txt").write_text("left behind\n", encoding="utf-8")
+        if unpushed:
+            (worktree / "README.md").write_text("changed\n", encoding="utf-8")
+            git("commit", "-am", "local only", cwd=worktree)
+        record = settled_record()
+        record["worker"]["effects"][0]["id"] = f"sample-repo::{worktree}"
+        self.respond(record)
+        return worktree
+
+    def test_clean_new_worktree_is_released_and_removed(self):
+        worktree = self.worktree()
+        output = finish(self.args())
+        self.assertEqual(output["cleanup"], {"mode": "auto", "released": True, "release_state": "released",
+                                             "worktree": "removed", "reason": None})
+        self.assertEqual(self.calls("orchestration-worker-release")[0],
+                         ["orchestration", "worker-release", "--environment", "local", "--dispatch", "ctx_sample01", "--json"])
+        self.assertEqual(self.calls("worktree-rm")[0], ["worktree", "rm", "--environment", "local", "--worktree",
+                                                        f"path:{worktree}", "--delete-branch", "--json"])
+        self.assertNotIn(str(worktree), json.dumps(output))
+
+    def test_changes_or_unpushed_commits_keep_the_worktree(self):
+        self.worktree(untracked=True)
+        cleanup = finish(self.args())["cleanup"]
+        self.assertEqual((cleanup["released"], cleanup["worktree"]), (True, "kept"))
+        self.assertIn("uncommitted or untracked", cleanup["reason"])
+        self.assertEqual(self.calls("worktree-rm"), [])
+
+    def test_unpushed_commits_keep_the_worktree(self):
+        self.worktree(unpushed=True)
+        cleanup = finish(self.args())["cleanup"]
+        self.assertEqual(cleanup["worktree"], "kept")
+        self.assertIn("on no remote", cleanup["reason"])
+        self.assertEqual(self.calls("worktree-rm"), [])
+
+    def test_nothing_happens_without_acceptance_or_with_keep(self):
+        self.worktree()
+        self.assertEqual(finish(self.args(cleanup="keep"))["cleanup"]["reason"], "cleanup disabled (--cleanup keep)")
+        record = settled_record(agent="claude")
+        record["worker"]["effects"][0]["id"] = f"sample-repo::{self.root / 'worker-worktree'}"
+        self.respond(record)
+        self.assertIn("not accepted", finish(self.args())["cleanup"]["reason"])
+        self.assertEqual(self.calls("orchestration-worker-release"), [])
+        self.assertEqual(self.calls("worktree-rm"), [])
+
+    def test_unsafe_locations_and_existing_worktrees_are_kept(self):
+        for location, expected in ((ROOT, "overlaps"), (ROOT / "docs", "overlaps")):
+            record = settled_record()
+            record["worker"]["effects"][0]["id"] = f"sample-repo::{location}"
+            self.respond(record)
+            self.assertIn(expected, finish(self.args())["cleanup"]["reason"])
+        worktree = self.worktree()
+        previous = os.getcwd()
+        os.chdir(worktree)
+        try:
+            self.assertIn("current directory", finish(self.args())["cleanup"]["reason"])
+        finally:
+            os.chdir(previous)
+        record = settled_record()
+        record["worker"]["effects"] = record["worker"]["effects"][1:]  # reused worktree: nothing was created
+        self.respond(record)
+        self.assertEqual(finish(self.args())["cleanup"]["worktree"], "none")
+        self.assertEqual(self.calls("worktree-rm"), [])
+
+    def test_pending_release_is_retried_with_delegate_cleanup(self):
+        self.answer("orchestration-worker-start", {"ok": True, "result": {"dispatchId": "ctx_sample01", "taskId": "task_sample01"}})
+        start(argparse.Namespace(project="sample-project", role="implementer", agent=None, runtime_agent=None,
+                                 objective_file=str(self.root / "objective.txt"), task_id="20261129-clean-task",
+                                 orca_repo_id="sample-repo", orca=str(self.orca), execute=True))
+        directory = self.root / "private" / "runs" / "20261129-clean-task"
+        self.request = json.loads((directory / "delegation-request.json").read_text(encoding="utf-8"))
+        self.worktree()
+        self.answer("orchestration-worker-release", {"ok": True, "result": {"state": "release_pending"}})
+        finished = finish(argparse.Namespace(task_id="20261129-clean-task", request=None, dispatch=None,
+                                             report=self.report(), orca=str(self.orca), cleanup="auto"))
+        self.assertEqual(finished["cleanup"]["worktree"], "kept")
+        self.assertEqual(self.calls("worktree-rm"), [])
+        self.answer("orchestration-worker-release", {"ok": True, "result": {"state": "already_released"}})
+        retried = cleanup_task(argparse.Namespace(task_id="20261129-clean-task", orca=str(self.orca)))
+        self.assertEqual(retried["cleanup"]["worktree"], "removed")
+        self.assertTrue((directory / "cleanup.json").exists())
+        with self.assertRaisesRegex(DelegateError, "already cleaned up"):
+            cleanup_task(argparse.Namespace(task_id="20261129-clean-task", orca=str(self.orca)))
 
 
 if __name__ == "__main__":

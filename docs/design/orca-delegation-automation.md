@@ -1,6 +1,6 @@
 # 설계 제안: Orca 위임 흐름 자동화
 
-- 상태: 결정됨(2026-11-29, 저장소 소유자 승인). 단계별 구현 중: 1단계 `delegate finish`, 2단계 `delegate start` 구현
+- 상태: 결정됨(2026-11-29, 저장소 소유자 승인). 단계별 구현 중: 1단계 `delegate finish`, 2단계 `delegate start`, 3단계 정리 구현
 - 작성일: 2026-11-29
 - 관련 문서: [Runtime Adapter의 Orca 계획 및 수집](../runtime-adapters.md#orca-계획-및-수집), [보안 모델의 Orca 계획·수집 경계](../security-model.md#orca-계획수집-경계)
 
@@ -78,6 +78,7 @@ Orca 1.4.281에서 확인한 사실은 다음과 같습니다.
 - 새로 만든 top-level Worktree(`effects`에 `created_top_level`)만 삭제 후보입니다. 그 Worktree에 변경이 없고(`git status --porcelain` 비어 있음) 브랜치에 push하지 않은 Commit이 없을 때만 `worktree rm --delete-branch`를 실행합니다.
 - 기존 Worktree(`workspace: existing`)와 현재 Worktree는 절대 지우지 않습니다.
 - 수락되지 않았거나, 변경이 남았거나, 확인할 수 없으면 아무것도 지우지 않고 이유를 보고합니다. `--cleanup keep`은 release도 하지 않습니다.
+- 구현 보완: Worktree가 MAI 체크아웃이나 현재 디렉터리와 겹치면 지우지 않습니다. "push하지 않은 Commit"은 upstream이 없는 Worker 브랜치도 판단할 수 있도록 어느 원격에도 없는 Commit(`rev-list HEAD --not --remotes`)으로 확인합니다. release가 끝나지 않은 경우(`release_pending`)를 위해 재시도 명령 `delegate cleanup --task-id`를 추가했습니다.
 
 ### D4. 실행 기록 위치
 
