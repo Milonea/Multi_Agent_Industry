@@ -2,7 +2,8 @@
 
 ## 미출시
 
-변경 사항이 생기면 여기에 기록합니다.
+- GitHub Actions용 Dependabot 설정(`.github/dependabot.yml`)을 추가했습니다. SHA로 고정한 Action의 갱신 PR을 매주 월요일에 한 묶음으로 제안합니다.
+- README에 CI·Release·License 배지, 지원 플랫폼, `--version`, `install-codex-hook`, `dispatch-plan --runtime-agent`, 릴리스·보안 보고 링크를 추가했습니다.
 
 ## 0.2.0 — 2026-11-29
 
