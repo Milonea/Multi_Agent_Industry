@@ -11,17 +11,18 @@ import unittest
 from unittest.mock import patch
 
 from agent_runtime.orca_delegate import (
-    DelegateError, dispatch_facts, finish, receipt_from_facts, resolve_orca, run_orca,
+    DelegateError, dispatch_facts, finish, receipt_from_facts, resolve_orca, run_orca, start,
 )
 from agent_runtime.orca_dispatch import plan
 
 ROOT = Path(__file__).resolve().parents[1]
 
 FAKE_ORCA = '''import json, os, sys, time
-with open(os.environ["FAKE_ORCA_ARGV"], "w", encoding="utf-8") as stream:
+starting = "worker-start" in sys.argv[1:3]
+with open(os.environ["FAKE_ORCA_START_ARGV" if starting else "FAKE_ORCA_ARGV"], "w", encoding="utf-8") as stream:
     json.dump(sys.argv[1:], stream)
 time.sleep(float(os.environ.get("FAKE_ORCA_SLEEP", "0")))
-with open(os.environ["FAKE_ORCA_RESPONSE"], "rb") as stream:
+with open(os.environ["FAKE_ORCA_START_RESPONSE" if starting else "FAKE_ORCA_RESPONSE"], "rb") as stream:
     sys.stdout.buffer.write(stream.read())
 sys.exit(int(os.environ.get("FAKE_ORCA_EXIT", "0")))
 '''
@@ -44,7 +45,9 @@ def settled_record(agent="codex", outcome="succeeded"):
     }
 
 
-class DelegateFinishTests(unittest.TestCase):
+class DelegateTestBase(unittest.TestCase):
+    """Synthetic overlay, request and fake Orca shared by the delegate tests."""
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -59,7 +62,10 @@ class DelegateFinishTests(unittest.TestCase):
         env = patch.dict(os.environ, {"MULTI_AGENT_INDUSTRY_PROJECT_OVERLAY": str(overlay),
                                       "MULTI_AGENT_INDUSTRY_PERSONA_SETTINGS": str(self.root / "absent.json"),
                                       "FAKE_ORCA_ARGV": str(self.root / "argv.json"),
-                                      "FAKE_ORCA_RESPONSE": str(self.root / "response.json")})
+                                      "FAKE_ORCA_RESPONSE": str(self.root / "response.json"),
+                                      "FAKE_ORCA_START_ARGV": str(self.root / "start-argv.json"),
+                                      "FAKE_ORCA_START_RESPONSE": str(self.root / "start-response.json"),
+                                      "MULTI_AGENT_INDUSTRY_RUNS_DIR": str(self.root / "private" / "runs")})
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop("ORCA_CLI_COMMAND", None)
@@ -99,6 +105,8 @@ class DelegateFinishTests(unittest.TestCase):
         values.update(changes)
         return argparse.Namespace(**values)
 
+
+class DelegateFinishTests(DelegateTestBase):
     def test_accepts_from_orca_facts_with_allow_listed_argv(self):
         output = finish(self.args())
         self.assertTrue(output["accepted"])
@@ -161,8 +169,9 @@ class DelegateFinishTests(unittest.TestCase):
             resolve_orca(str(self.root / "missing-orca"))
         with patch.dict(os.environ, {"ORCA_CLI_COMMAND": str(self.orca)}):
             self.assertEqual(resolve_orca(None), self.orca)
-        with self.assertRaisesRegex(DelegateError, "not allowed"):
-            run_orca(self.orca, ("orchestration", "worker-start"), [])
+        for subcommand in (("orchestration", "worker-stop"), ("orchestration", "reset"), ("worktree", "rm")):
+            with self.subTest(subcommand=subcommand), self.assertRaisesRegex(DelegateError, "not allowed"):
+                run_orca(self.orca, subcommand, [])
         with patch.dict(os.environ, {"FAKE_ORCA_SLEEP": "5"}), self.assertRaisesRegex(DelegateError, "in time"):
             run_orca(self.orca, ("orchestration", "worker-show"), ["--dispatch", "ctx_sample01"], timeout=0.5)
 
@@ -179,6 +188,93 @@ class DelegateFinishTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("Command refused: Orca executable not found", result.stderr)
         self.assertNotIn(str(self.root), result.stderr)
+
+
+class DelegateStartTests(DelegateTestBase):
+
+    def start_args(self, **changes):
+        values = dict(project="sample-project", role="implementer", agent=None, runtime_agent=None,
+                      objective_file=str(self.root / "objective.txt"), task_id="20261129-start-task",
+                      orca_repo_id="sample-repo", orca=str(self.orca), execute=True)
+        values.update(changes)
+        return argparse.Namespace(**values)
+
+    def start_response(self, payload):
+        (self.root / "start-response.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    def run_dir(self, task_id="20261129-start-task"):
+        return self.root / "private" / "runs" / task_id
+
+    def test_dry_run_writes_nothing_and_runs_nothing(self):
+        output = start(self.start_args(execute=False, orca=None))
+        self.assertFalse(output["executed"])
+        self.assertEqual(output["argv"][:3], ["orca", "orchestration", "worker-start"])
+        self.assertFalse((self.root / "private").exists())
+        self.assertFalse((self.root / "start-argv.json").exists())
+
+    def test_execute_records_and_finish_by_task_id(self):
+        self.start_response({"ok": True, "result": {"dispatchId": "ctx_sample01", "taskId": "task_sample01",
+                                                    "runId": "run_sample01", "state": "ready"}})
+        output = start(self.start_args())
+        self.assertEqual((output["executed"], output["dispatch_id"]), (True, "ctx_sample01"))
+        directory = self.run_dir()
+        self.assertEqual({p.name for p in directory.iterdir()},
+                         {"dispatch-plan.json", "delegation-request.json", "task-spec.txt", "start.json"})
+        if os.name == "posix":
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(directory.parent.stat().st_mode & 0o777, 0o700)
+            self.assertEqual((directory / "start.json").stat().st_mode & 0o777, 0o600)
+        record = json.loads((directory / "start.json").read_text(encoding="utf-8"))
+        self.assertEqual((record["state"], record["dispatch_id"], record["runtime_agent"]), ("started", "ctx_sample01", "codex"))
+        argv = json.loads((self.root / "start-argv.json").read_text(encoding="utf-8"))
+        self.assertEqual(argv[:4], ["orchestration", "worker-start", "--environment", "local"])
+        self.assertEqual(argv[-1], "--json")
+        self.assertEqual(argv[argv.index("--spec-file") + 1], str(directory / "task-spec.txt"))
+        self.assertEqual(argv[argv.index("--repo") + 1], "id:sample-repo")
+        with self.assertRaisesRegex(DelegateError, "already exists"):
+            start(self.start_args())
+
+        request = json.loads((directory / "delegation-request.json").read_text(encoding="utf-8"))
+        self.request = request
+        finished = finish(argparse.Namespace(task_id="20261129-start-task", request=None, dispatch=None,
+                                             report=self.report(), orca=str(self.orca)))
+        self.assertTrue(finished["accepted"])
+        summary = json.loads((directory / "finish.json").read_text(encoding="utf-8"))
+        self.assertEqual((summary["accepted"], summary["status"]), (True, "completed"))
+        with self.assertRaisesRegex(DelegateError, "already finished"):
+            finish(argparse.Namespace(task_id="20261129-start-task", request=None, dispatch=None,
+                                      report=None, orca=str(self.orca)))
+
+    def test_failed_and_unknown_starts_are_recorded_without_retry(self):
+        self.start_response({"ok": False, "error": {"code": "agent_readiness", "failedStage": "launch",
+                                                    "message": "synthetic /path/to/detail"}})
+        with self.assertRaisesRegex(DelegateError, "did not start the worker \\(agent_readiness\\)"):
+            start(self.start_args())
+        record = json.loads((self.run_dir() / "start.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["state"], "start_failed")
+        self.assertEqual((record["code"], record["failedStage"]), ("agent_readiness", "launch"))
+        self.assertNotIn("/path/to", json.dumps(record))
+        with self.assertRaisesRegex(DelegateError, "no started worker"):
+            finish(argparse.Namespace(task_id="20261129-start-task", request=None, dispatch=None, report=None,
+                                      orca=str(self.orca)))
+
+        self.start_response({"ok": True, "result": {}})
+        with patch.dict(os.environ, {"FAKE_ORCA_SLEEP": "5"}), self.assertRaisesRegex(DelegateError, "unknown"):
+            start(self.start_args(task_id="20261129-slow-task"), timeout=0.5)
+        record = json.loads((self.run_dir("20261129-slow-task") / "start.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["state"], "start_unknown")
+
+    def test_start_refusals_write_nothing(self):
+        with self.assertRaisesRegex(DelegateError, "placeholders"):
+            start(self.start_args(orca_repo_id=None))
+        with self.assertRaisesRegex(DelegateError, "task id"):
+            start(self.start_args(task_id="../escape"))
+        with self.assertRaisesRegex(DelegateError, "not configured"):
+            start(self.start_args(orca=None))
+        self.assertFalse((self.root / "private").exists())
+        self.assertFalse((self.root / "start-argv.json").exists())
+        with self.assertRaisesRegex(DelegateError, "either --task-id"):
+            finish(argparse.Namespace(task_id="20261129-start-task", request="x", dispatch=None, report=None, orca=None))
 
 
 if __name__ == "__main__":

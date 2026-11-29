@@ -6,9 +6,18 @@
 
 `python -m agent_runtime dispatch-plan --project sample-project --role implementer --objective-file objective.txt --task-id sample-task`는 요청 계약, Task spec, 제안 argv를 JSON으로 출력합니다. Orca를 호출하지 않습니다. 실행은 orchestration 스킬을 가진 Coordinator가 담당합니다. 실제 Orca Host 실행 연동은 합성 입력으로만 검증했습니다.
 
-계획·실행·수집·정리를 한 흐름으로 묶는 자동화는 [설계](design/orca-delegation-automation.md)에 따라 단계별로 구현합니다. 현재는 1단계 `delegate finish`만 있습니다.
+계획·실행·수집·정리를 한 흐름으로 묶는 자동화는 [설계](design/orca-delegation-automation.md)에 따라 단계별로 구현합니다. 현재는 1단계 `delegate finish`와 2단계 `delegate start`가 있습니다.
 
-`python -m agent_runtime delegate finish --request delegation-request.json --dispatch <dispatchId> [--report delegation-result.json] [--orca <절대 경로>]`는 손으로 쓰는 receipt 대신 로컬 Orca의 Dispatch 기록(`orchestration worker-show --full`)으로 receipt를 만들어 `ingest-orca-result`와 같은 규칙으로 수집합니다.
+`python -m agent_runtime delegate start --project <id> --role <role> --objective-file <file> --task-id <YYYYMMDD-이름> [--agent] [--runtime-agent] [--orca-repo-id] [--orca] [--execute]`는 `dispatch-plan`과 같은 계획을 만듭니다.
+
+- `--execute`가 없으면 계획과 실행할 argv만 출력하고 파일을 쓰지 않으며 Orca도 실행하지 않습니다.
+- `--execute`가 있으면 계획을 개인 실행 기록 디렉터리(개인 설정 디렉터리의 `runs/<task_id>/`, 0700/0600, 환경 변수 `MULTI_AGENT_INDUSTRY_RUNS_DIR`로 변경 가능)에 저장하고 `orchestration worker-start`로 Worker를 시작합니다. Orca의 Dispatch ID를 `start.json`에 기록합니다.
+- 같은 task_id의 실행 기록이 있으면 거부합니다. 재시도는 새 task_id를 씁니다. 계획에 `<repoId>` 같은 자리표시자가 남아 있으면 아무것도 쓰기 전에 거부합니다.
+- 시작이 실패하면 `start.json`에 `start_failed`와 Orca 오류 코드를 기록합니다. 시간 초과처럼 결과를 알 수 없으면 `start_unknown`을 기록합니다. 어느 경우에도 자동으로 다시 시작하지 않으며, `orca orchestration worker-list`로 먼저 확인해야 합니다.
+- 시작한 뒤에는 Coordinator가 턴을 끝내고, Orca가 `worker_done`으로 깨우면 `delegate finish --task-id <task_id> --report <보고서>`를 실행합니다. `finish`는 실행 기록에서 요청과 Dispatch ID를 찾고 결과 요약을 `finish.json`에 남깁니다. 같은 Task를 두 번 마무리하지 않습니다.
+- 실행 기록은 자동으로 지우지 않습니다.
+
+`python -m agent_runtime delegate finish (--task-id <task_id> | --request delegation-request.json --dispatch <dispatchId>) [--report delegation-result.json] [--orca <절대 경로>]`는 손으로 쓰는 receipt 대신 로컬 Orca의 Dispatch 기록(`orchestration worker-show --full`)으로 receipt를 만들어 `ingest-orca-result`와 같은 규칙으로 수집합니다.
 
 - 결과(`outcome`)와 실행 여부는 Orca 기록에서 가져옵니다. Agent 터미널이 생성되고 Dispatch 입력이 수락된 기록이 있어야 `runtime_executed`가 true가 됩니다.
 - Orca가 실제로 실행한 Agent 종류가 요청의 `runtime_agent`와 다르면 보고서를 신뢰하지 않고 수락하지 않습니다.
