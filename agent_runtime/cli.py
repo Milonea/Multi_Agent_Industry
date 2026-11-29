@@ -141,6 +141,13 @@ def main(argv: list[str] | None = None) -> int:
         dispatch.add_argument('--' + name)
     dispatch.add_argument('--runtime-agent', help='Override the project runtime agent kind (codex or claude)')
     dispatch.set_defaults(run=run)
+    def run_hook_install(args):
+        from .codex_hook_install import run as run_install
+        return run_install(args)
+    hook_install = commands.add_parser('install-codex-hook', help='Install the user-level Codex route hook wrapper')
+    hook_install.add_argument('--codex-home', help='Codex home directory (default: CODEX_HOME or ~/.codex)')
+    hook_install.add_argument('--check', action='store_true', help='Report status without writing; exit 1 if not installed')
+    hook_install.set_defaults(run=run_hook_install)
     ingest = commands.add_parser('ingest-orca-result', help='Map a coordinator-supplied Orca receipt')
     ingest.add_argument('--request', required=True)
     ingest.add_argument('--worker-done', required=True)

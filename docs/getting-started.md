@@ -15,6 +15,8 @@ Python 3.10 이상이 설치된 환경에서 저장소 루트로 이동한 뒤 �
 
 저장소의 .codex/config.toml은 안정화된 `multi_agent_v2` 기능을 켜고 Coordinator와 필요한 전문 Agent 정의를 연결합니다. .codex/hooks.json은 Codex의 UserPromptSubmit Hook을 adapters/codex/route_agent.py에 연결합니다. Codex는 새 Hook이 있는 프로젝트의 신뢰를 요구합니다. 처음 신뢰를 허용하기 전에 설정과 Hook 코드를 검토하세요.
 
+MAI 체크아웃 밖에서 연 Codex 세션에도 라우팅을 적용하려면 `python -m agent_runtime install-codex-hook`으로 사용자 범위 Wrapper를 설치합니다. 기존 사용자 Hook은 그대로 두고 그룹 하나만 추가하며, 설치 뒤 Codex에서 새 Hook을 신뢰해야 합니다([사용자 범위 Route Hook](runtime-adapters.md#사용자-범위-route-hook)).
+
 환경에서 Codex CLI가 지원되는지 확인하고, 프로젝트 설정에서 strict config 검사를 실행합니다. 현재 자동 검사만으로는 실제 대화 화면에서의 신뢰 승인, 하위 Agent 실행, 대화 전환 또는 발화 표시를 증명하지 못합니다. 이 검증은 Codex를 실행하는 각 환경에서 별도로 확인해야 합니다.
 
 프로젝트 로컬 Hook은 MAI 체크아웃 안에서 연 세션에만 적용됩니다. 다른 작업 저장소에서도 개인 프로젝트 오버레이와 작업 디렉터리 라우팅을 사용하려면 [사용자 범위 Route Hook](runtime-adapters.md#사용자-범위-route-hook)의 Wrapper 경계를 따르세요. Codex의 프로젝트 신뢰는 Wrapper를 추가한 뒤 다시 확인해야 하며, 중첩 Git 저장소는 바깥 저장소의 신뢰를 상속한다고 가정하지 않습니다.
