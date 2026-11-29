@@ -117,16 +117,20 @@ Hook은 프롬프트 토큰의 형식·해석 문제와 권한·안전 문제를
 
 저장소의 `.codex/hooks.json`은 MAI 체크아웃 안에서 시작한 Codex 프로젝트에만 적용됩니다. 다른 저장소에서 연 세션도 같은 개인 프로젝트 오버레이와 작업 디렉터리 라우팅을 사용해야 한다면, 사용자가 검토한 작은 Wrapper를 사용자 범위 UserPromptSubmit Hook으로 등록할 수 있습니다. 공개 저장소에는 사용자 경로나 사용자 Hook 설정을 커밋하지 않습니다.
 
-기본 Wrapper는 `adapters/codex/global_route_hook.py`입니다. 다음 명령으로 설치합니다(macOS·Linux).
+기본 Wrapper는 `adapters/codex/global_route_hook.py`입니다. Codex와 Claude Code는 UserPromptSubmit 입력(`session_id`, `cwd`, `prompt`)과 출력(`hookSpecificOutput.additionalContext`, `decision: block`) 형식이 같아 같은 Wrapper와 Adapter를 씁니다. 다음 명령으로 설치합니다(macOS·Linux).
 
     python -m agent_runtime install-codex-hook            # 설치 또는 갱신
     python -m agent_runtime install-codex-hook --check    # 쓰기 없이 상태만 확인, 미설치·구버전이면 종료 코드 1
+    python -m agent_runtime install-claude-hook           # Claude Code 사용자 settings.json에 설치 또는 갱신
+    python -m agent_runtime install-claude-hook --check
 
 설치 명령은 Wrapper를 저장소 밖 개인 설정 디렉터리의 `tools/global_route_hook.py`에 0600(디렉터리 0700)으로 복사하고 이 체크아웃의 절대 경로를 Wrapper 안에만 기록합니다. 그다음 Codex 사용자 `hooks.json`(기본 `CODEX_HOME` 또는 `~/.codex`, `--codex-home`으로 변경)에 이 Wrapper를 실행하는 UserPromptSubmit 그룹이 없을 때만 그룹을 맨 뒤에 추가합니다. 기존 그룹의 순서와 위치를 바꾸지 않아 기존 Hook의 신뢰 기록이 유지되며, 변경 전 `hooks.json.mai-backup-<시각>` 백업을 남깁니다. 이미 등록돼 있으면 Wrapper 파일만 갱신합니다. 명령 문자열이 같으므로 Wrapper만 바뀐 경우에는 신뢰를 다시 요청하지 않을 수 있습니다. Codex 신뢰 상태는 편집하지 않으므로, 새로 등록한 뒤에는 대화형 Codex 세션을 한 번 열어 Hook을 검토하고 신뢰합니다. 제거는 `hooks.json`에서 해당 그룹을 직접 지우면 됩니다. 뒤쪽 그룹의 위치가 바뀌면 그 그룹의 신뢰를 다시 요청받을 수 있습니다. Windows는 아직 지원하지 않습니다.
 
+`install-claude-hook`은 같은 Wrapper를 Claude Code 사용자 설정(`CLAUDE_CONFIG_DIR` 또는 `~/.claude`, `--claude-config-dir`로 변경)의 `settings.json`에 `python3 "<Wrapper>" --host claude` 명령으로 추가합니다. 다른 설정과 기존 Hook 그룹은 그대로 두고, Claude Code가 문서화한 필드(`type`, `command`, `timeout: 20`, `onFailure: "block"`)만 씁니다. `onFailure: "block"`(Claude Code 2.1.295 이상)은 Hook이 시작되지 않거나 시간 초과·잘못된 출력일 때 프롬프트를 진행하지 않게 해 Wrapper의 fail-closed 위임과 맞춥니다. MAI 체크아웃이나 Adapter가 없을 때 Wrapper가 출력 없이 성공 종료하는 fail-open은 실패가 아니므로 그대로입니다. 쓰기 직전에 파일을 다시 읽어 그 사이 다른 도구가 바꾼 내용 위에 추가하고, 쓰는 도중 파일이 또 바뀌면 아무것도 쓰지 않고 다시 실행하라고 거부합니다. 설정 파일이 심볼릭 링크이면 링크를 유지한 채 대상 파일에 씁니다. 등록 여부는 명령을 인자 단위로 비교해 Wrapper 경로와 `--host claude`가 정확히 같고 `timeout: 20`, `onFailure: "block"`을 가진 항목만 인정합니다. 예전 형식 항목(예: `onFailure` 없음)은 새로 추가하지 않고 그 자리에서 갱신합니다. 설치는 계획 결과와 상관없이 항상 최신 파일을 기준으로 판단하므로 그 사이 지워진 Hook도 다시 추가합니다. 다른 도구는 이 파일에 잠금을 쓰지 않으므로, 마지막 비교와 교체 사이의 아주 짧은 구간에 다른 도구가 쓴 내용은 덮어쓸 수 있습니다. 교체 뒤 다시 읽어 결과가 다르면 오류로 알립니다. 변경 전 `settings.json.mai-backup-<시각>` 백업을 남깁니다. MAI 저장소에는 프로젝트 수준 Claude Hook이 없으므로 `--host claude` Wrapper는 MAI 체크아웃 안에서도 Adapter에 위임합니다. Claude Code는 설정 파일 변경을 보통 파일 감시로 자동 반영합니다. Hook이 실행되지 않으면 새 세션을 시작합니다. Orca가 시작하는 Claude Worker도 같은 사용자 설정을 쓰면 같은 Hook이 적용됩니다.
+
 Wrapper의 동작 경계는 다음과 같아야 합니다.
 
-1. 현재 작업 디렉터리가 MAI 체크아웃 또는 그 하위이면 아무 출력 없이 성공 종료해 프로젝트 로컬 Hook과 중복 실행하지 않습니다.
+1. Codex 기본 모드에서는 현재 작업 디렉터리가 MAI 체크아웃 또는 그 하위이면 아무 출력 없이 성공 종료해 프로젝트 로컬 Hook과 중복 실행하지 않습니다. `--host claude` 모드는 프로젝트 로컬 Claude Hook이 없으므로 이 생략을 하지 않습니다. 정해진 인자(없음 또는 `--host claude`) 외의 인자로 실행되면 차단 결정을 냅니다.
 2. MAI 체크아웃 또는 `adapters/codex/route_agent.py`를 찾을 수 없으면 아무 출력 없이 성공 종료합니다. 이 fail-open은 프레임워크가 설치되지 않았다는 이유로 모든 Codex 프롬프트를 막지 않기 위한 설치 경계입니다.
 3. MAI가 있으면 표준 입력을 그대로 해당 Adapter에 전달하고 표준 출력을 그대로 반환합니다. Adapter가 실패하거나 시간 초과·빈 출력이면 차단 결정으로 바꿉니다. Adapter가 시작된 뒤 Registry, 개인 파일, 라우트 상태나 Hook 입력이 안전하지 않을 때의 fail-closed 동작은 완화하지 않습니다.
 4. Wrapper는 프롬프트를 기록하거나 개인 파일을 복사하지 않고, MAI를 자동으로 내려받거나 갱신하지 않으며, 고정된 로컬 체크아웃만 사용합니다.

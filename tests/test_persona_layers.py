@@ -372,5 +372,24 @@ class PersonaLayersTests(unittest.TestCase):
                 initialize_personal_settings(path, repo_root=ROOT)
 
 
+class ResponseLanguageTests(unittest.TestCase):
+    def test_locale_becomes_an_explicit_response_language(self) -> None:
+        from agent_runtime.persona import response_language_directive
+        self.assertIn("in Korean (ko-KR)", response_language_directive("ko-KR"))
+        self.assertIn("in English (en)", response_language_directive("en"))
+        self.assertIn("in xx-YY (xx-YY)", response_language_directive("xx-YY"))
+        self.assertEqual(response_language_directive(""), "")
+        directive = response_language_directive("ko-KR")
+        for text in ("final reports", "delegated worker reports", "original form", "explicitly asks"):
+            self.assertIn(text, directive)
+
+    def test_locale_only_profile_still_sets_the_language(self) -> None:
+        from agent_runtime.persona import presentation_context
+        registry = AgentRegistry.from_dict(json.loads((ROOT / ".agents" / "registry.json").read_text(encoding="utf-8")))
+        context = presentation_context(registry.get("implementer"),
+                                       {"profile_id": "sample-locale-only", "locale": "ko-KR", "style": "", "tone_tags": []})
+        self.assertTrue(context.startswith("Response language: write every reply to the user in Korean (ko-KR)"))
+
+
 if __name__ == "__main__":
     unittest.main()
