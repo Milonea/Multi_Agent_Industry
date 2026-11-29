@@ -2,6 +2,10 @@
 
 ## 미출시
 
+변경 사항이 생기면 여기에 기록합니다.
+
+## 0.3.0 — 2026-11-29
+
 - Orca 위임 자동화 4단계로 `delegate status`를 추가했습니다. 개인 실행 기록을 최신 순으로 보여 주고, 각 Task의 상태(`running`, `awaiting_finish`, `done`, `cleanup_incomplete`, `not_accepted`, `start_failed`, `start_unknown` 등), 사람이 확인해야 하는지, 다음 명령을 출력합니다. 끝나지 않은 Task에만 Orca를 읽기 전용으로 조회하고, `--offline`이면 조회하지 않습니다. README와 빠른 시작에 두 명령 위임 흐름을 추가하고 `dispatch-plan`·`ingest-orca-result`를 저수준 명령으로 정리했습니다.
 - Orca 위임 자동화 3단계로 정리를 추가했습니다. `delegate finish`는 기본값 `--cleanup auto`로, 결과가 수락된 경우에만 Worker를 release하고 이 Worker를 위해 새로 만든 깨끗한 Worktree를 브랜치와 함께 지웁니다. 지우기 전에 읽기 전용 git 검사로 변경, 원격에 없는 Commit, MAI 체크아웃·현재 디렉터리와의 겹침을 확인하고, 하나라도 불확실하면 남깁니다. `--cleanup keep`으로 끌 수 있고, 끝나지 않은 정리는 `delegate cleanup --task-id`로 다시 시도합니다.
 - Orca 위임 자동화 2단계로 `delegate start`를 추가했습니다. 기본은 계획과 실행할 argv만 보여 주고, `--execute`가 있을 때만 계획을 개인 실행 기록(`runs/<task_id>/`, 0700/0600)에 저장하고 Worker를 시작합니다. 시작 실패와 결과 불명은 기록만 하고 자동으로 재시도하지 않습니다. `delegate finish --task-id`로 실행 기록에서 요청과 Dispatch를 찾아 마무리하고 `finish.json`을 남깁니다.
