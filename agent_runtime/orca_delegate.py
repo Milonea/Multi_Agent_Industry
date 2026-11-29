@@ -15,6 +15,9 @@
   and its HEAD has no commits missing from every remote. The checks use read-only
   git commands. Anything uncertain keeps the worktree and reports why.
   `delegate cleanup --task-id` retries cleanup for a finished task.
+- `delegate status` (stage 4) lists run records with their local state, whether a
+  person must look at them, and the next command. It only reads run records and,
+  for started tasks that are not finished, queries Orca read-only (`worker-show`).
 
 Run records live outside every repository in `<private config>/runs/<task_id>/`
 (0700 directory, 0600 files) and are never overwritten: plan files, then
@@ -432,9 +435,102 @@ def cleanup_task(args, *, timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
     return {"task_id": args.task_id, "cleanup": summary}
 
 
+def _run_state(directory: Path) -> dict:
+    """Local state of one run record, without Orca. No paths in the result."""
+
+    started = _read_record(directory / "start.json", "run record")
+    finished = _read_record(directory / "finish.json", "run record")
+    cleaned = _read_record(directory / "cleanup.json", "run record")
+    task_id = directory.name
+    entry = {"task_id": task_id, "state": None, "attention": False, "next": None, "reason": None}
+    if isinstance(started, dict):
+        for key in ("project", "role", "agent_id", "runtime_agent", "dispatch_id", "started_at"):
+            if isinstance(started.get(key), str):
+                entry[key] = started[key]
+    if not isinstance(started, dict):
+        entry.update(state="planned_only", attention=True,
+                     reason="plan files exist but no start was recorded",
+                     next="Check `orca orchestration worker-list`; start again only with a new task id.")
+    elif started.get("state") == "start_failed":
+        entry.update(state="start_failed", attention=True, reason="Orca did not start the worker",
+                     next="Review start.json in the run record; retry with a new task id.")
+        if isinstance(started.get("code"), str):
+            entry["error_code"] = started["code"]
+    elif started.get("state") == "start_unknown":
+        entry.update(state="start_unknown", attention=True, reason="the start result is unknown",
+                     next="Check `orca orchestration worker-list` before doing anything else.")
+    elif started.get("state") != "started":
+        entry.update(state="invalid_record", attention=True, reason="start.json has an unknown state")
+    elif not isinstance(finished, dict):
+        entry.update(state="running", next=None)
+    else:
+        entry["finished_at"] = finished.get("finished_at") if isinstance(finished.get("finished_at"), str) else None
+        entry["result_status"] = finished.get("status") if isinstance(finished.get("status"), str) else None
+        summary = cleaned.get("cleanup") if isinstance(cleaned, dict) else finished.get("cleanup")
+        summary = summary if isinstance(summary, dict) else {}
+        entry["cleanup"] = {key: summary.get(key) for key in ("released", "worktree", "reason") if key in summary}
+        if finished.get("accepted") is not True:
+            entry.update(state="not_accepted", attention=True,
+                         reason="the result was not accepted; nothing was cleaned up",
+                         next="Review the result, then release the worker and remove its worktree manually if appropriate.")
+        elif isinstance(cleaned, dict) or _cleanup_is_final(summary):
+            entry["state"] = "done"
+        elif summary.get("mode") == "keep":
+            entry.update(state="done_kept", reason="cleanup was disabled with --cleanup keep")
+        else:
+            entry.update(state="cleanup_incomplete", attention=True,
+                         reason=summary.get("reason") or "no cleanup result was recorded",
+                         next=f"python -m agent_runtime delegate cleanup --task-id {task_id}")
+    return entry
+
+
+def status(args, *, timeout: float = ORCA_TIMEOUT_SECONDS) -> dict:
+    root = runs_directory()
+    if getattr(args, "task_id", None):
+        directories = [_task_directory(args.task_id)]
+        if not directories[0].is_dir():
+            raise DelegateError("no run record for this task id")
+    else:
+        directories = sorted((child for child in root.iterdir() if child.is_dir() and not child.is_symlink()
+                              and _TASK_ID_RE.fullmatch(child.name)), key=lambda child: child.name, reverse=True) \
+            if root.is_dir() else []
+    orca = None
+    orca_state = "skipped" if getattr(args, "offline", False) else "not_needed"
+    runs = []
+    for directory in directories:
+        try:
+            entry = _run_state(directory)
+        except DelegateError as exc:
+            runs.append({"task_id": directory.name, "state": "unreadable", "attention": True, "next": None,
+                         "reason": str(exc)})
+            continue
+        if entry["state"] == "running" and not getattr(args, "offline", False):
+            try:
+                if orca is None:
+                    orca = resolve_orca(getattr(args, "orca", None))
+                facts = dispatch_facts(run_orca(orca, ("orchestration", "worker-show"),
+                                                ["--dispatch", entry["dispatch_id"], "--full"], timeout=timeout),
+                                       entry["dispatch_id"])
+                orca_state = "available"
+                entry["orca_facts"] = {key: facts[key] for key in ("outcome", "liveness", "runtime_agent", "settled")}
+                if facts["settled"]:
+                    entry.update(state="awaiting_finish", attention=True,
+                                 reason="the worker has settled but the task was not finished",
+                                 next=f"python -m agent_runtime delegate finish --task-id {entry['task_id']} --report <report>")
+            except (DelegateError, KeyError) as exc:
+                orca_state = "unavailable"
+                entry["reason"] = "Orca status unavailable: " + (str(exc) if isinstance(exc, DelegateError) else "invalid record")
+        runs.append(entry)
+    counts = {}
+    for entry in runs:
+        counts[entry["state"]] = counts.get(entry["state"], 0) + 1
+    return {"runs": runs, "counts": counts, "attention": sum(1 for entry in runs if entry["attention"]),
+            "orca": orca_state}
+
+
 def run(args) -> int:
     try:
-        command = {"start": start, "finish": finish, "cleanup": cleanup_task}[args.delegate_command]
+        command = {"start": start, "finish": finish, "cleanup": cleanup_task, "status": status}[args.delegate_command]
         output = command(args)
     except DelegateError as exc:
         print("Command refused: " + str(exc), file=sys.stderr)

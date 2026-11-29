@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from agent_runtime.orca_delegate import (
-    DelegateError, cleanup_task, dispatch_facts, finish, receipt_from_facts, resolve_orca, run_orca, start,
+    DelegateError, cleanup_task, dispatch_facts, finish, receipt_from_facts, resolve_orca, run_orca, start, status,
 )
 from agent_runtime.orca_dispatch import plan
 
@@ -390,6 +390,92 @@ class DelegateCleanupTests(DelegateTestBase):
         self.assertTrue((directory / "cleanup.json").exists())
         with self.assertRaisesRegex(DelegateError, "already cleaned up"):
             cleanup_task(argparse.Namespace(task_id="20261129-clean-task", orca=str(self.orca)))
+
+
+class DelegateStatusTests(DelegateTestBase):
+    def make_run(self, task_id, *, start=None, finish=None, cleanup=None):
+        directory = self.root / "private" / "runs" / task_id
+        directory.mkdir(parents=True)
+        for path in (directory.parent, directory):
+            path.chmod(0o700)
+        (directory / "delegation-request.json").write_text("{}", encoding="utf-8")
+        for name, payload in (("start.json", start), ("finish.json", finish), ("cleanup.json", cleanup)):
+            if payload is not None:
+                (directory / name).write_text(json.dumps(payload), encoding="utf-8")
+        for path in directory.iterdir():
+            path.chmod(0o600)
+
+    def started(self, **changes):
+        record = {"state": "started", "dispatch_id": "ctx_sample01", "project": "sample-project", "role": "implementer",
+                  "agent_id": "implementer", "runtime_agent": "codex", "started_at": "2026-11-29T00:00:00Z"}
+        record.update(changes)
+        return record
+
+    def status(self, **changes):
+        values = dict(task_id=None, offline=False, orca=str(self.orca))
+        values.update(changes)
+        return status(argparse.Namespace(**values))
+
+    def test_empty(self):
+        self.assertEqual(self.status(), {"runs": [], "counts": {}, "attention": 0, "orca": "not_needed"})
+
+    def test_states_attention_and_next_commands(self):
+        done = {"accepted": True, "status": "completed", "finished_at": "2026-11-29T01:00:00Z",
+                "cleanup": {"mode": "auto", "released": True, "release_state": "released", "worktree": "removed", "reason": None}}
+        self.make_run("20261129-a-planned")
+        self.make_run("20261129-b-failed", start={"state": "start_failed", "code": "agent_readiness"})
+        self.make_run("20261129-c-unknown", start={"state": "start_unknown"})
+        self.make_run("20261129-d-done", start=self.started(), finish=done)
+        self.make_run("20261129-e-pending", start=self.started(), finish=dict(done, cleanup={
+            "mode": "auto", "released": False, "release_state": "release_pending", "worktree": "kept",
+            "reason": "worker release did not complete; the worktree was kept"}))
+        self.make_run("20261129-f-rejected", start=self.started(), finish=dict(done, accepted=False, status="partial"))
+        self.make_run("20261129-g-kept", start=self.started(), finish=dict(done, cleanup={"mode": "keep", "worktree": "kept"}))
+        self.make_run("20261129-h-retried", start=self.started(), finish=dict(done, cleanup={}),
+                      cleanup={"cleanup": {"released": True, "release_state": "already_released", "worktree": "already_removed"}})
+        self.make_run("20261129-i-running", start=self.started())
+        record = settled_record()
+        record["dispatch"]["status"], record["projection"]["stage"]["detail"] = "running", "working"
+        self.respond(record)
+        output = self.status()
+        states = {entry["task_id"]: (entry["state"], entry["attention"]) for entry in output["runs"]}
+        self.assertEqual(states, {
+            "20261129-a-planned": ("planned_only", True), "20261129-b-failed": ("start_failed", True),
+            "20261129-c-unknown": ("start_unknown", True), "20261129-d-done": ("done", False),
+            "20261129-e-pending": ("cleanup_incomplete", True), "20261129-f-rejected": ("not_accepted", True),
+            "20261129-g-kept": ("done_kept", False), "20261129-h-retried": ("done", False),
+            "20261129-i-running": ("running", False)})
+        self.assertEqual([entry["task_id"] for entry in output["runs"]][0], "20261129-i-running")  # newest name first
+        by_id = {entry["task_id"]: entry for entry in output["runs"]}
+        self.assertEqual(by_id["20261129-e-pending"]["next"],
+                         "python -m agent_runtime delegate cleanup --task-id 20261129-e-pending")
+        self.assertEqual(by_id["20261129-b-failed"]["error_code"], "agent_readiness")
+        self.assertEqual((output["attention"], output["orca"]), (5, "available"))
+        self.assertEqual(len(self.calls("orchestration-worker-show")), 1)  # only the running task is queried
+        self.assertNotIn(str(self.root), json.dumps(output))
+
+    def test_settled_worker_awaits_finish_and_offline_skips_orca(self):
+        self.make_run("20261129-settled", start=self.started())
+        entry = self.status()["runs"][0]
+        self.assertEqual((entry["state"], entry["attention"]), ("awaiting_finish", True))
+        self.assertEqual(entry["next"], "python -m agent_runtime delegate finish --task-id 20261129-settled --report <report>")
+        offline = self.status(offline=True)
+        self.assertEqual((offline["runs"][0]["state"], offline["orca"]), ("running", "skipped"))
+        self.assertEqual(len(self.calls("orchestration-worker-show")), 1)
+        unavailable = self.status(orca=None)
+        self.assertEqual(unavailable["orca"], "unavailable")
+        self.assertIn("Orca status unavailable", unavailable["runs"][0]["reason"])
+
+    def test_single_task_and_refusals(self):
+        self.make_run("20261129-one", start={"state": "start_unknown"})
+        self.make_run("20261129-two", start={"state": "start_unknown"})
+        self.assertEqual([entry["task_id"] for entry in self.status(task_id="20261129-one")["runs"]], ["20261129-one"])
+        with self.assertRaisesRegex(DelegateError, "no run record"):
+            self.status(task_id="20261129-missing")
+        with self.assertRaisesRegex(DelegateError, "task id"):
+            self.status(task_id="../escape")
+        (self.root / "private" / "runs" / "not-a-task").mkdir()
+        self.assertEqual(len(self.status()["runs"]), 2)
 
 
 if __name__ == "__main__":

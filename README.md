@@ -61,9 +61,17 @@ Codex 세션에서 다음 선택 토큰을 사용자 요청에 포함하면 Hook
 
 MAI 저장소 밖에서 시작한 Codex 세션에도 같은 라우팅을 적용하려면 사용자 범위 Wrapper Hook이 필요합니다. macOS·Linux에서는 `python -m agent_runtime install-codex-hook`이 Wrapper를 저장소 밖 개인 설정 디렉터리에 설치하고 사용자 `hooks.json`에 그룹 하나만 추가합니다. `--check`로 쓰기 없이 상태를 확인할 수 있고, 설치 뒤 Codex에서 새 Hook을 신뢰해야 합니다. 중복 실행 방지, MAI 체크아웃 부재 시 fail-open, 프로젝트별 신뢰와 중첩 Git 저장소의 별도 신뢰 조건은 [사용자 범위 Route Hook](docs/runtime-adapters.md#사용자-범위-route-hook)에 정리했습니다.
 
-## Orca 계획과 결과 수집
+## Orca 위임
 
-`dispatch-plan`은 개인 프로젝트 오버레이의 상태·담당자·검증·수동 게이트·Runtime 설정을 읽어 delegation request, Worker spec과 제안 명령을 만들지만 Orca를 실행하지 않습니다. 사용량 한도 등으로 overlay 기본값과 다른 Worker를 시작할 때는 `--runtime-agent codex|claude`로 계획 단계에서 지정해야 결과 수집이 식별자 불일치로 거부되지 않습니다. `ingest-orca-result`는 Coordinator가 명시적으로 제공한 receipt와 선택적 MAI 결과 보고서를 검증해 Handoff 상태로 변환하며 `reportPath`를 자동으로 열지 않습니다.
+Orca Worker 위임은 두 명령으로 끝납니다.
+
+    python -m agent_runtime delegate start --project sample-project --role validator --objective-file objective.txt --task-id 20260101-sample --orca-repo-id <repoId> --execute
+    # Orca가 worker_done으로 Coordinator를 깨우면
+    python -m agent_runtime delegate finish --task-id 20260101-sample --report <보고서>
+
+`start`는 계획을 저장소 밖 개인 실행 기록에 남기고 Worker를 시작합니다(`--execute`가 없으면 계획만 보여 줌). `finish`는 손으로 쓰는 receipt 대신 Orca의 Dispatch 기록으로 실행 여부와 실행 Agent를 확인해 결과를 수집하고, 수락된 경우에만 Worker를 놓고 변경이 없는 새 Worktree를 정리합니다. `delegate status`는 실행 기록과 사람이 확인해야 할 Task, 다음 명령을 보여 줍니다. MAI는 허용 목록의 로컬 Orca 하위 명령만 셸 없이 실행하고, 시작이 실패하거나 결과를 알 수 없으면 자동으로 다시 시도하지 않습니다. 설계와 결정은 [Orca 위임 자동화 설계](docs/design/orca-delegation-automation.md)에 있습니다.
+
+아래 두 명령은 위 흐름이 내부에서 쓰는 저수준 명령입니다. `dispatch-plan`은 개인 프로젝트 오버레이의 상태·담당자·검증·수동 게이트·Runtime 설정을 읽어 delegation request, Worker spec과 제안 명령을 만들지만 Orca를 실행하지 않습니다. 사용량 한도 등으로 overlay 기본값과 다른 Worker를 시작할 때는 `--runtime-agent codex|claude`로 계획 단계에서 지정해야 결과 수집이 식별자 불일치로 거부되지 않습니다. `ingest-orca-result`는 Coordinator가 명시적으로 제공한 receipt와 선택적 MAI 결과 보고서를 검증해 Handoff 상태로 변환하며 `reportPath`를 자동으로 열지 않습니다.
 
 보고서는 MAI의 delegation-result 계약을 따라야 하고 실제 상태, 동일한 식별자·범위, 검증과 작업 근거를 포함해야 합니다. Dispatch 추적 ID만으로는 완료를 수락하지 않습니다. 사용 순서와 안전 경계는 [Orca 계획 및 수집](docs/runtime-adapters.md#orca-계획-및-수집)을 확인하세요.
 

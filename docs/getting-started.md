@@ -42,9 +42,24 @@ MAI 체크아웃 밖에서 연 Codex 세션에도 라우팅을 적용하려면 `
 
 같은 세션에서도 작업 디렉터리가 바뀌면 새 라우트 상태 범위를 사용합니다. 명시 선택, 같은 세션·디렉터리의 연속성, 작업 디렉터리 프로젝트, 기본 담당자 순서와 상세 경고 표는 [Runtime Adapter](runtime-adapters.md#userpromptsubmit-라우팅-경고와-차단)를 확인하세요.
 
-## Orca Dispatch 계획과 결과 수집
+## Orca 위임
 
-개인 오버레이의 프로젝트에 Orca Runtime, 검증 명령과 수동 게이트를 설정한 뒤 다음 명령으로 검토 가능한 계획을 만듭니다. 이 명령은 Orca를 시작하지 않습니다.
+개인 오버레이의 프로젝트에 Orca Runtime, 검증 명령과 수동 게이트를 설정합니다. Orca 실행 파일은 `ORCA_CLI_COMMAND`(Orca 터미널에서는 자동 설정) 또는 `--orca <절대 경로>`로 지정합니다. Repo ID는 `orca repo list --json`으로 확인합니다.
+
+1. 먼저 `--execute` 없이 실행해 계획과 실행할 명령을 확인합니다. 파일을 쓰지 않고 Orca도 실행하지 않습니다.
+
+       python -m agent_runtime delegate start --project sample-project --role validator --objective-file objective.txt --task-id 20260101-sample --orca-repo-id <repoId>
+
+2. 같은 명령에 `--execute`를 붙여 Worker를 시작하고 턴을 끝냅니다. 같은 task_id는 다시 쓸 수 없습니다.
+3. Orca가 `worker_done`으로 깨우면 payload의 보고서 경로를 확인한 뒤 마무리합니다. 결과가 수락되면 Worker와 깨끗한 새 Worktree를 정리합니다(`--cleanup keep`으로 끔).
+
+       python -m agent_runtime delegate finish --task-id 20260101-sample --report <보고서>
+
+4. `python -m agent_runtime delegate status`로 실행 기록과 확인이 필요한 Task(`attention`), 다음 명령(`next`)을 봅니다. `--offline`은 Orca를 조회하지 않습니다.
+
+### 저수준 명령: 계획과 결과 수집
+
+위 흐름 없이 직접 다루려면 다음 명령을 씁니다. 이 명령들은 Orca를 시작하지 않습니다.
 
     python -m agent_runtime dispatch-plan --project sample-project --role implementer --objective-file objective.txt --task-id sample-task
 

@@ -6,7 +6,7 @@
 
 `python -m agent_runtime dispatch-plan --project sample-project --role implementer --objective-file objective.txt --task-id sample-task`는 요청 계약, Task spec, 제안 argv를 JSON으로 출력합니다. Orca를 호출하지 않습니다. 실행은 orchestration 스킬을 가진 Coordinator가 담당합니다. 실제 Orca Host 실행 연동은 합성 입력으로만 검증했습니다.
 
-계획·실행·수집·정리를 한 흐름으로 묶는 자동화는 [설계](design/orca-delegation-automation.md)에 따라 단계별로 구현합니다. 현재는 1단계 `delegate finish`, 2단계 `delegate start`, 3단계 정리가 있습니다.
+계획·실행·수집·정리를 한 흐름으로 묶는 자동화는 [설계](design/orca-delegation-automation.md)에 따라 단계별로 구현합니다. 네 단계(`delegate finish`, `delegate start`, 정리, `delegate status`)를 모두 구현했습니다.
 
 `python -m agent_runtime delegate start --project <id> --role <role> --objective-file <file> --task-id <YYYYMMDD-이름> [--agent] [--runtime-agent] [--orca-repo-id] [--orca] [--execute]`는 `dispatch-plan`과 같은 계획을 만듭니다.
 
@@ -26,6 +26,23 @@
 5. 모두 만족하면 `worktree rm --delete-branch`로 지웁니다. Orca는 병합을 증명할 수 없는 브랜치는 남깁니다.
 
 결과는 출력과 `finish.json`의 `cleanup`(`released`, `release_state`, `worktree`: `removed`·`already_removed`·`none`·`kept`, `reason`)에 남고 Worktree 경로는 포함하지 않습니다. 보고서는 정리 전에 읽으므로, Worktree 안의 무시된 경로에 둔 보고서 파일은 정리와 함께 지워질 수 있습니다. 정리가 끝나지 않았으면(`release_pending` 등) 나중에 `delegate cleanup --task-id <task_id>`로 다시 시도합니다. 정리가 끝나면 `cleanup.json`을 남기고 더 이상 실행하지 않습니다.
+
+`python -m agent_runtime delegate status [--task-id <task_id>] [--offline] [--orca <절대 경로>]`는 실행 기록을 최신 task_id 순으로 보여 줍니다. 각 항목의 `state`, 사람이 확인해야 하는지(`attention`), 이유(`reason`), 다음 명령(`next`)을 출력하며 경로는 포함하지 않습니다.
+
+| state | attention | 의미와 다음 행동 |
+| --- | --- | --- |
+| `running` | 아니요 | 시작됐고 Orca 기준 아직 끝나지 않음 |
+| `awaiting_finish` | 예 | Worker가 끝났지만 `delegate finish`를 하지 않음 |
+| `done` | 아니요 | 수락되고 정리까지 끝남 |
+| `done_kept` | 아니요 | 수락됐고 `--cleanup keep`으로 정리하지 않음 |
+| `cleanup_incomplete` | 예 | 수락됐지만 정리가 끝나지 않음. `delegate cleanup --task-id`로 재시도 |
+| `not_accepted` | 예 | 결과가 수락되지 않아 정리하지 않음. 검토 후 수동 정리 |
+| `start_failed` | 예 | Orca가 시작하지 못함. 새 task_id로 재시도 |
+| `start_unknown` | 예 | 시작 결과 불명. 먼저 `orca orchestration worker-list` 확인 |
+| `planned_only` | 예 | 계획만 있고 시작 기록이 없음 |
+| `unreadable`·`invalid_record` | 예 | 실행 기록을 읽을 수 없거나 형식이 다름 |
+
+Orca 조회는 끝나지 않은 Task(`running`)에만 읽기 전용 `worker-show`로 하며, Orca를 쓸 수 없으면 `orca: unavailable`과 함께 로컬 상태만 보여 줍니다.
 
 `python -m agent_runtime delegate finish (--task-id <task_id> | --request delegation-request.json --dispatch <dispatchId>) [--report delegation-result.json] [--orca <절대 경로>]`는 손으로 쓰는 receipt 대신 로컬 Orca의 Dispatch 기록(`orchestration worker-show --full`)으로 receipt를 만들어 `ingest-orca-result`와 같은 규칙으로 수집합니다.
 

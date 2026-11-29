@@ -179,6 +179,11 @@ def main(argv: list[str] | None = None) -> int:
     clean.add_argument('--task-id', required=True)
     clean.add_argument('--orca', help='Absolute path of the Orca executable (default: ORCA_CLI_COMMAND)')
     clean.set_defaults(run=run_delegate)
+    show = delegate_commands.add_parser('status', help='List run records, what needs attention and the next command')
+    show.add_argument('--task-id', help='Show one run record')
+    show.add_argument('--offline', action='store_true', help='Do not query Orca; local run records only')
+    show.add_argument('--orca', help='Absolute path of the Orca executable (default: ORCA_CLI_COMMAND)')
+    show.set_defaults(run=run_delegate)
     def run_hook_install(args):
         from .codex_hook_install import run as run_install
         return run_install(args)
