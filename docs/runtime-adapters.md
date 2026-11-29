@@ -67,6 +67,7 @@ Coordinator가 receipt의 `runtime_executed`를 boolean true로 명시해야 실
 Worker와 Coordinator는 다음 보고 경계를 지켜야 합니다.
 
 - 대상 저장소의 자체 보고 형식보다 spec에 포함된 MAI delegation-result 계약을 우선합니다.
+- Worker는 `worker_done` 제목 또는 본문 첫머리에서 spec의 presentation 정보가 지정한 담당 페르소나의 대화 이름(conversation name)으로 자신을 밝히고 해당 페르소나의 말투로 보고합니다. 페르소나 정보가 없으면 등록된 Agent ID로 밝힙니다. 이는 표현 규칙일 뿐 보고서 JSON의 식별자 필드나 상태를 바꾸지 않습니다.
 - 예제의 모든 교체 마커를 관찰한 같은 타입의 값으로 바꾸고, 실제 상태를 선택합니다. 마커가 중첩 필드에 하나라도 남으면 보고서 전체가 잘못된 것으로 처리됩니다.
 - 필수 최상위 필드를 모두 유지하고 Schema의 선택 필드만 추가합니다. 식별자와 `scope`는 요청과 같아야 하며 알 수 없는 필드는 허용하지 않습니다.
 - 보고서는 Worker Worktree의 무시되는 scratch 경로나 OS 임시 디렉터리에 두고 커밋하지 않습니다. spec의 표준 라이브러리 전용 사전 검사를 실행한 뒤 `worker_done`에 명시적으로 연결합니다.

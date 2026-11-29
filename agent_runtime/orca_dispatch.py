@@ -58,6 +58,7 @@ def _report_section(request):
     return '\n'.join([
         'Report',
         'The MAI delegation-result contract overrides any repo-local report format for this handoff.',
+        "In the worker_done subject or at the start of its body, identify yourself using the assigned persona's conversation name from this spec's presentation information and report in that persona's voice. If no persona information is available, identify yourself using the registered Agent ID. This is a presentation rule only; it does not change identifier fields or status in the report JSON.",
         'Use these required top-level fields: ' + json.dumps(required) + '.',
         'Allowed top-level fields: ' + json.dumps(allowed) + '.',
         'Optional schema fields may be omitted. Unknown top-level fields are forbidden (additionalProperties: false). Do not rename identity fields.',
