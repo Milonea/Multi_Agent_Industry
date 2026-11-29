@@ -1,5 +1,7 @@
 # Multi Agent Industry
 
+[![CI](https://github.com/Milonea/Multi_Agent_Industry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Milonea/Multi_Agent_Industry/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/Milonea/Multi_Agent_Industry)](https://github.com/Milonea/Multi_Agent_Industry/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 개발, 프로젝트 관리, 조사, 검증 및 업무 자동화를 위한 범용 멀티에이전트 오케스트레이션 프레임워크입니다. 프로젝트 데이터와 실행 환경은 분리하고, 명시적인 계약과 검증 근거를 바탕으로 필요한 에이전트만 선택합니다.
 
 페르소나나 등록된 프로젝트가 없어도 핵심 설정을 검증할 수 있습니다. 페르소나는 선택적인 표현 정보이며 업무 역할, 라우팅 또는 실행 권한을 바꾸지 않습니다.
@@ -31,10 +33,11 @@
 
 ## 요구 사항 및 설치
 
-Core는 Python 3.10 이상과 Python 표준 라이브러리만 사용합니다. 개발 검증은 Python 3.12에서 수행합니다. Codex Adapter를 사용하려면 Codex CLI, Git, Python이 별도로 필요합니다. 저장소 설정은 안정화된 `multi_agent_v2` 기능을 사용하며, Hook은 Codex 프로젝트 신뢰가 설정된 뒤에만 활성화됩니다. 현재 Runtime 지원 범위와 검증 제한은 [Runtime Adapter 설명](docs/runtime-adapters.md)에 기록했습니다.
+Core는 Python 3.10 이상과 Python 표준 라이브러리만 사용합니다. CI는 Python 3.12로 Linux, macOS, Windows에서 같은 검증을 실행합니다. Windows는 자동 테스트만 확인했고 실제 Codex Host 환경은 검증하지 않았습니다. Codex Adapter를 사용하려면 Codex CLI, Git, Python이 별도로 필요합니다. 저장소 설정은 안정화된 `multi_agent_v2` 기능을 사용하며, Hook은 Codex 프로젝트 신뢰가 설정된 뒤에만 활성화됩니다. 현재 Runtime 지원 범위와 검증 제한은 [Runtime Adapter 설명](docs/runtime-adapters.md)에 기록했습니다.
 
-저장소를 복제한 뒤 루트 폴더에서 다음을 실행합니다.
+안정 버전은 [Releases](https://github.com/Milonea/Multi_Agent_Industry/releases)의 태그(`vX.Y.Z`)를 사용하세요. 저장소를 복제한 뒤 루트 폴더에서 다음을 실행합니다.
 
+    python -m agent_runtime --version
     python -m agent_runtime validate
     python -m unittest discover -s tests -v
     python scripts/validate_repo.py
@@ -56,11 +59,11 @@ Codex 세션에서 다음 선택 토큰을 사용자 요청에 포함하면 Hook
 
 형식이 잘못됐거나 해석할 수 없는 선택은 고정 문구의 경고와 함께 무시합니다. 이때 결과가 구현 가능 Agent에 도달하면 해당 턴을 읽기 전용 기본 담당자로 낮추고 상태를 저장하지 않습니다. 반면 `hold` 프로젝트에서 구현 가능 Agent에 도달하려는 요청, 안전하지 않은 개인 파일·상태, 작업 디렉터리 식별 오류와 잘못된 Hook 입력은 계속 차단합니다. 자세한 표는 [Runtime Adapter의 경고와 차단](docs/runtime-adapters.md#userpromptsubmit-라우팅-경고와-차단)에 있습니다.
 
-MAI 저장소 밖에서 시작한 Codex 세션에도 같은 라우팅을 적용하려면 검토한 사용자 범위 Wrapper Hook이 필요합니다. 중복 실행 방지, MAI 체크아웃 부재 시 fail-open, 프로젝트별 신뢰와 중첩 Git 저장소의 별도 신뢰 조건은 [사용자 범위 Route Hook](docs/runtime-adapters.md#사용자-범위-route-hook)에 정리했습니다.
+MAI 저장소 밖에서 시작한 Codex 세션에도 같은 라우팅을 적용하려면 사용자 범위 Wrapper Hook이 필요합니다. macOS·Linux에서는 `python -m agent_runtime install-codex-hook`이 Wrapper를 저장소 밖 개인 설정 디렉터리에 설치하고 사용자 `hooks.json`에 그룹 하나만 추가합니다. `--check`로 쓰기 없이 상태를 확인할 수 있고, 설치 뒤 Codex에서 새 Hook을 신뢰해야 합니다. 중복 실행 방지, MAI 체크아웃 부재 시 fail-open, 프로젝트별 신뢰와 중첩 Git 저장소의 별도 신뢰 조건은 [사용자 범위 Route Hook](docs/runtime-adapters.md#사용자-범위-route-hook)에 정리했습니다.
 
 ## Orca 계획과 결과 수집
 
-`dispatch-plan`은 개인 프로젝트 오버레이의 상태·담당자·검증·수동 게이트·Runtime 설정을 읽어 delegation request, Worker spec과 제안 명령을 만들지만 Orca를 실행하지 않습니다. `ingest-orca-result`는 Coordinator가 명시적으로 제공한 receipt와 선택적 MAI 결과 보고서를 검증해 Handoff 상태로 변환하며 `reportPath`를 자동으로 열지 않습니다.
+`dispatch-plan`은 개인 프로젝트 오버레이의 상태·담당자·검증·수동 게이트·Runtime 설정을 읽어 delegation request, Worker spec과 제안 명령을 만들지만 Orca를 실행하지 않습니다. 사용량 한도 등으로 overlay 기본값과 다른 Worker를 시작할 때는 `--runtime-agent codex|claude`로 계획 단계에서 지정해야 결과 수집이 식별자 불일치로 거부되지 않습니다. `ingest-orca-result`는 Coordinator가 명시적으로 제공한 receipt와 선택적 MAI 결과 보고서를 검증해 Handoff 상태로 변환하며 `reportPath`를 자동으로 열지 않습니다.
 
 보고서는 MAI의 delegation-result 계약을 따라야 하고 실제 상태, 동일한 식별자·범위, 검증과 작업 근거를 포함해야 합니다. Dispatch 추적 ID만으로는 완료를 수락하지 않습니다. 사용 순서와 안전 경계는 [Orca 계획 및 수집](docs/runtime-adapters.md#orca-계획-및-수집)을 확인하세요.
 
@@ -109,8 +112,9 @@ MAI 저장소 밖에서 시작한 Codex 세션에도 같은 라우팅을 적용�
 - [Agent 설정](docs/agent-configuration.md)
 - [Runtime Adapter](docs/runtime-adapters.md)
 - [보안 모델](docs/security-model.md)
-- [참여 안내](CONTRIBUTING.md)
+- [참여 안내와 릴리스 절차](CONTRIBUTING.md)
+- [보안 취약점 보고](SECURITY.md)
 - [변경 기록](CHANGELOG.md)
 - [공개 이전 보고서](docs/migration-report.md)
 
-이슈나 Pull Request에는 재현 방법, 검증 명령, 실제 결과, 위험 및 복구 방법을 포함하세요. 이 저장소는 [MIT 라이선스](LICENSE)로 배포합니다. 기여한 내용도 같은 라이선스로 제공됩니다.
+이슈는 버그 보고·기능 제안 양식을 사용해 주세요. 이슈나 Pull Request에는 재현 방법, 검증 명령, 실제 결과, 위험 및 복구 방법을 포함하세요. 이 저장소는 [MIT 라이선스](LICENSE)로 배포합니다. 기여한 내용도 같은 라이선스로 제공됩니다.
