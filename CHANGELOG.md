@@ -2,6 +2,7 @@
 
 ## 미출시
 
+- Orca 위임 자동화 1단계로 `python -m agent_runtime delegate finish`를 추가했습니다. 로컬 Orca의 Dispatch 기록(`worker-show`)으로 receipt를 만들어 수집하므로 손으로 쓰는 receipt와 `runtime_executed` 수동 입력이 필요 없습니다. Orca가 실제로 실행한 Agent가 요청과 다르면 수락하지 않고, 끝나지 않은 Dispatch는 거부하며, 알 수 없는 결과는 `blocked`로 처리합니다. Orca는 절대 경로의 실행 파일과 허용 목록의 읽기 전용 하위 명령으로만 실행합니다. 설계 문서 `docs/design/orca-delegation-automation.md`를 추가했습니다.
 - GitHub Actions용 Dependabot 설정(`.github/dependabot.yml`)을 추가했습니다. SHA로 고정한 Action의 갱신 PR을 매주 월요일에 한 묶음으로 제안합니다.
 - README에 CI·Release·License 배지, 지원 플랫폼, `--version`, `install-codex-hook`, `dispatch-plan --runtime-agent`, 릴리스·보안 보고 링크를 추가했습니다.
 

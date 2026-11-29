@@ -1,6 +1,6 @@
 # 설계 제안: Orca 위임 흐름 자동화
 
-- 상태: 결정됨(2026-11-29, 저장소 소유자 승인). 단계별 구현 중
+- 상태: 결정됨(2026-11-29, 저장소 소유자 승인). 단계별 구현 중: 1단계 `delegate finish` 구현
 - 작성일: 2026-11-29
 - 관련 문서: [Runtime Adapter의 Orca 계획 및 수집](../runtime-adapters.md#orca-계획-및-수집), [보안 모델의 Orca 계획·수집 경계](../security-model.md#orca-계획수집-경계)
 

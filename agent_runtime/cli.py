@@ -153,6 +153,17 @@ def main(argv: list[str] | None = None) -> int:
         dispatch.add_argument('--' + name)
     dispatch.add_argument('--runtime-agent', help='Override the project runtime agent kind (codex or claude)')
     dispatch.set_defaults(run=run)
+    def run_delegate(args):
+        from .orca_delegate import run as run_delegate_command
+        return run_delegate_command(args)
+    delegate = commands.add_parser('delegate', help='Opt-in Orca delegation commands that query local Orca')
+    delegate_commands = delegate.add_subparsers(dest='delegate_command', required=True)
+    finish = delegate_commands.add_parser('finish', help='Ingest a settled worker using the Orca dispatch record')
+    finish.add_argument('--request', required=True, help='delegation-request.json from dispatch-plan')
+    finish.add_argument('--dispatch', required=True, help='Orca dispatch id (ctx_...)')
+    finish.add_argument('--report', help='Reviewed delegation-result report file')
+    finish.add_argument('--orca', help='Absolute path of the Orca executable (default: ORCA_CLI_COMMAND)')
+    finish.set_defaults(run=run_delegate)
     def run_hook_install(args):
         from .codex_hook_install import run as run_install
         return run_install(args)
