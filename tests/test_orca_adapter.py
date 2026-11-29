@@ -237,6 +237,14 @@ class OrcaTests(unittest.TestCase):
         report_file.write_text(json.dumps(extra), encoding='utf-8')
         self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
+    def test_plan_instructs_worker_done_persona_identity(self):
+        spec = plan(self.args)['spec']
+        report_section = spec.split('\n\nReport\n', 1)[1]
+        self.assertIn('worker_done subject or at the start of its body', report_section)
+        self.assertIn("assigned persona's conversation name", report_section)
+        self.assertIn('registered Agent ID', report_section)
+        self.assertIn('does not change identifier fields or status in the report JSON', report_section)
+
     def test_report_contract_is_derived_at_runtime(self):
         from agent_runtime.orca_dispatch import _report_section
         schema = json.loads((Path.cwd() / '.agents/contracts/delegation-result.schema.json').read_text(encoding='utf-8'))
