@@ -1,0 +1,52 @@
+name: Release
+
+# Runs only for version tags pushed by a maintainer; never for pull request code.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: 저장소 가져오기
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Python 설정
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: 태그 형식·버전·변경 기록 확인
+        run: python scripts/release_notes.py --tag "$TAG" --output "$RUNNER_TEMP/release-notes.md"
+      - name: 태그 Commit이 main에 있는지 확인
+        run: |
+          commit="$(git rev-parse "refs/tags/$TAG^{commit}")"
+          git merge-base --is-ancestor "$commit" origin/main
+      - name: 계약 및 회귀 테스트
+        run: python -m unittest discover -s tests -v
+      - name: 문서·정책·Schema 검사
+        run: python scripts/validate_repo.py
+      - name: Agent Registry 검사
+        run: python -m agent_runtime validate
+      - name: GitHub Release 생성
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; leaving it unchanged."
+            exit 0
+          fi
+          gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag

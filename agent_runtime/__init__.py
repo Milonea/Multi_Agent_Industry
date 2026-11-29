@@ -1,5 +1,8 @@
 """Agent registry, routing, handoff, and optional presentation settings."""
 
+# Bump together with a new "## X.Y.Z" CHANGELOG section; scripts/validate_repo.py checks both.
+__version__ = "0.1.0"
+
 from .registry import AgentDefinition, AgentRegistry, RegistryValidationError
 from .routing import ConversationState, RouteDecision, resolve_route
 from .handoff import HandoffOutcome, accept_handoff_result
@@ -23,6 +26,7 @@ from .persona_layers import (
 )
 
 __all__ = [
+    "__version__",
     "AgentDefinition",
     "AgentRegistry",
     "RegistryValidationError",

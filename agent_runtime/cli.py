@@ -140,6 +140,8 @@ def _use_utf8_output() -> None:
 def main(argv: list[str] | None = None) -> int:
     _use_utf8_output()
     parser = argparse.ArgumentParser(prog="python -m agent_runtime")
+    from . import __version__
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     def run(args):
         from .orca_dispatch import run as run_orca
