@@ -2,6 +2,10 @@
 
 ## 미출시
 
+변경 사항이 생기면 여기에 기록합니다.
+
+## 0.2.0 — 2026-11-29
+
 - 버전 상수 `agent_runtime.__version__`과 `python -m agent_runtime --version`을 추가했습니다. `scripts/validate_repo.py`가 이 값이 CHANGELOG 최신 릴리스 섹션과 같은지 검사합니다. 버전 태그(`vX.Y.Z`)를 푸시하면 `.github/workflows/release.yml`이 태그와 버전·CHANGELOG 일치, main 포함 여부, 전체 검증을 확인한 뒤 CHANGELOG 섹션(`scripts/release_notes.py`)으로 GitHub Release를 만듭니다. 이미 있는 Release는 바꾸지 않습니다.
 - CONTRIBUTING.md에 개발 환경, 데이터 경계, 릴리스 절차를 추가했습니다. Issue 템플릿(버그 보고, 기능 제안, 보안 보고 안내), Pull Request 확인 목록을 추가하고, SECURITY.md의 지원 버전 안내를 갱신했습니다. 릴리스 조건에서 실제 Host·Windows 미검증 항목은 소유자 승인과 미검증 표시가 있으면 허용하도록 정리했습니다.
 - CI에 `validate-windows` Job을 추가했습니다. 이 Job이 찾은 Windows 문제를 고쳤습니다. 계약 Schema 읽기, Codex Hook 출력과 CLI·검사 스크립트 출력이 운영체제 기본 인코딩(cp1252) 대신 UTF-8을 사용합니다. 테스트와 오버레이 예제 검증은 Windows의 드라이브 포함 절대 경로를 사용합니다. POSIX 권한 검사와 `install-codex-hook` 테스트는 Windows에서 건너뛰고, 대신 Windows 거부 동작을 테스트합니다.
