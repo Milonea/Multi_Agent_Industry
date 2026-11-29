@@ -2,6 +2,7 @@
 
 ## 미출시
 
+- Orca 위임 자동화 3단계로 정리를 추가했습니다. `delegate finish`는 기본값 `--cleanup auto`로, 결과가 수락된 경우에만 Worker를 release하고 이 Worker를 위해 새로 만든 깨끗한 Worktree를 브랜치와 함께 지웁니다. 지우기 전에 읽기 전용 git 검사로 변경, 원격에 없는 Commit, MAI 체크아웃·현재 디렉터리와의 겹침을 확인하고, 하나라도 불확실하면 남깁니다. `--cleanup keep`으로 끌 수 있고, 끝나지 않은 정리는 `delegate cleanup --task-id`로 다시 시도합니다.
 - Orca 위임 자동화 2단계로 `delegate start`를 추가했습니다. 기본은 계획과 실행할 argv만 보여 주고, `--execute`가 있을 때만 계획을 개인 실행 기록(`runs/<task_id>/`, 0700/0600)에 저장하고 Worker를 시작합니다. 시작 실패와 결과 불명은 기록만 하고 자동으로 재시도하지 않습니다. `delegate finish --task-id`로 실행 기록에서 요청과 Dispatch를 찾아 마무리하고 `finish.json`을 남깁니다.
 - Orca 위임 자동화 1단계로 `python -m agent_runtime delegate finish`를 추가했습니다. 로컬 Orca의 Dispatch 기록(`worker-show`)으로 receipt를 만들어 수집하므로 손으로 쓰는 receipt와 `runtime_executed` 수동 입력이 필요 없습니다. Orca가 실제로 실행한 Agent가 요청과 다르면 수락하지 않고, 끝나지 않은 Dispatch는 거부하며, 알 수 없는 결과는 `blocked`로 처리합니다. Orca는 절대 경로의 실행 파일과 허용 목록의 읽기 전용 하위 명령으로만 실행합니다. 설계 문서 `docs/design/orca-delegation-automation.md`를 추가했습니다.
 - GitHub Actions용 Dependabot 설정(`.github/dependabot.yml`)을 추가했습니다. SHA로 고정한 Action의 갱신 PR을 매주 월요일에 한 묶음으로 제안합니다.

@@ -6,7 +6,7 @@
 
 `python -m agent_runtime dispatch-plan --project sample-project --role implementer --objective-file objective.txt --task-id sample-task`는 요청 계약, Task spec, 제안 argv를 JSON으로 출력합니다. Orca를 호출하지 않습니다. 실행은 orchestration 스킬을 가진 Coordinator가 담당합니다. 실제 Orca Host 실행 연동은 합성 입력으로만 검증했습니다.
 
-계획·실행·수집·정리를 한 흐름으로 묶는 자동화는 [설계](design/orca-delegation-automation.md)에 따라 단계별로 구현합니다. 현재는 1단계 `delegate finish`와 2단계 `delegate start`가 있습니다.
+계획·실행·수집·정리를 한 흐름으로 묶는 자동화는 [설계](design/orca-delegation-automation.md)에 따라 단계별로 구현합니다. 현재는 1단계 `delegate finish`, 2단계 `delegate start`, 3단계 정리가 있습니다.
 
 `python -m agent_runtime delegate start --project <id> --role <role> --objective-file <file> --task-id <YYYYMMDD-이름> [--agent] [--runtime-agent] [--orca-repo-id] [--orca] [--execute]`는 `dispatch-plan`과 같은 계획을 만듭니다.
 
@@ -16,6 +16,16 @@
 - 시작이 실패하면 `start.json`에 `start_failed`와 Orca 오류 코드를 기록합니다. 시간 초과처럼 결과를 알 수 없으면 `start_unknown`을 기록합니다. 어느 경우에도 자동으로 다시 시작하지 않으며, `orca orchestration worker-list`로 먼저 확인해야 합니다.
 - 시작한 뒤에는 Coordinator가 턴을 끝내고, Orca가 `worker_done`으로 깨우면 `delegate finish --task-id <task_id> --report <보고서>`를 실행합니다. `finish`는 실행 기록에서 요청과 Dispatch ID를 찾고 결과 요약을 `finish.json`에 남깁니다. 같은 Task를 두 번 마무리하지 않습니다.
 - 실행 기록은 자동으로 지우지 않습니다.
+
+`delegate finish`는 기본값 `--cleanup auto`로 정리까지 합니다. `--cleanup keep`이면 아무것도 정리하지 않습니다.
+
+1. 결과가 수락(`accepted: true`)된 경우에만 정리합니다. 수락되지 않으면 Worker와 Worktree를 그대로 둡니다.
+2. `orchestration worker-release`로 Worker를 놓습니다. `released`, `already_released`, `retained`가 아니면(예: `release_pending`) 여기서 멈춥니다.
+3. Orca가 이 Worker를 위해 새로 만든 top-level Worktree(`created_top_level`)만 삭제 후보입니다. 기존 Worktree를 재사용한 Worker는 지우지 않습니다.
+4. 읽기 전용 git 검사(`rev-parse --show-toplevel`, `status --porcelain`, `rev-list HEAD --not --remotes`)로 다음을 모두 확인합니다: Worktree 루트이고, MAI 체크아웃·현재 디렉터리와 겹치지 않으며, 커밋하지 않은·추적하지 않는 변경이 없고, 어느 원격에도 없는 Commit이 없음.
+5. 모두 만족하면 `worktree rm --delete-branch`로 지웁니다. Orca는 병합을 증명할 수 없는 브랜치는 남깁니다.
+
+결과는 출력과 `finish.json`의 `cleanup`(`released`, `release_state`, `worktree`: `removed`·`already_removed`·`none`·`kept`, `reason`)에 남고 Worktree 경로는 포함하지 않습니다. 보고서는 정리 전에 읽으므로, Worktree 안의 무시된 경로에 둔 보고서 파일은 정리와 함께 지워질 수 있습니다. 정리가 끝나지 않았으면(`release_pending` 등) 나중에 `delegate cleanup --task-id <task_id>`로 다시 시도합니다. 정리가 끝나면 `cleanup.json`을 남기고 더 이상 실행하지 않습니다.
 
 `python -m agent_runtime delegate finish (--task-id <task_id> | --request delegation-request.json --dispatch <dispatchId>) [--report delegation-result.json] [--orca <절대 경로>]`는 손으로 쓰는 receipt 대신 로컬 Orca의 Dispatch 기록(`orchestration worker-show --full`)으로 receipt를 만들어 `ingest-orca-result`와 같은 규칙으로 수집합니다.
 
