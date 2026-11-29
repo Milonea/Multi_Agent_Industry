@@ -42,7 +42,7 @@ class OrcaTests(unittest.TestCase):
     def test_plan(self):
         output = plan(self.args)
         validate(output['request'], 'request')
-        for text in ('Project: project:sample-project', 'Synthetic scope only', '["python3", "-V"]', 'Presentation policy', 'Placement: this machine (local)'):
+        for text in ('Route: project:sample-project @agent:implementer', 'Synthetic scope only', '["python3", "-V"]', 'Presentation policy', 'Placement: this machine (local)'):
             self.assertIn(text, output['spec'])
         for text in ('worktree_roots', 'repository', 'provenance', 'sha256', str(self.root)):
             self.assertNotIn(text, output['spec'] + json.dumps(output['argv']))
@@ -134,6 +134,17 @@ class OrcaTests(unittest.TestCase):
         self.assertEqual(path.stat().st_size, 2_000_001)
         with self.assertRaises(ValueError):
             read_json(path)
+
+    def test_worker_header_routes_write_capable_agents_without_warnings(self):
+        from adapters.codex.route_agent import handle
+        output = plan(self.args)  # implementer: write-capable, so a warning would degrade the route
+        header = output['spec'].split('\n\n')[0]
+        with patch('adapters.codex.route_agent.tempfile.gettempdir', return_value=str(self.root)):
+            context = handle({'hook_event_name': 'UserPromptSubmit', 'session_id': 'sample-session-impl',
+                              'cwd': str(Path.cwd()), 'prompt': header + '\n\nObjective'})['hookSpecificOutput']['additionalContext']
+        self.assertIn('active_agent_id=implementer', context)
+        self.assertIn('route_source=explicit_agent', context)
+        self.assertNotIn('Routing warning', context)
 
     def test_worker_header_routing(self):
         from adapters.codex.route_agent import handle

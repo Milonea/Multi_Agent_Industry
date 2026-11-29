@@ -116,7 +116,10 @@ def plan(args):
                    deliverables=['delegation-result JSON with validation and evidence'],
                    stop_conditions=['Stop on unclear authority, scope conflict, or private data exposure.'])
     validate(request, 'request')
-    spec = '\n\n'.join(filter(None, ['Project: project:' + args.project + '\nAgent: @agent:' + agent.agent_id, 'Objective\n' + objective,
+    # One header line of routing tokens only. A "Project:" or "Agent:" label would itself
+    # be read as an empty selection token, which degrades write-capable routes to the
+    # read-only coordinator in the worker's hook.
+    spec = '\n\n'.join(filter(None, ['Route: project:' + args.project + ' @agent:' + agent.agent_id, 'Objective\n' + objective,
         'Scope\n' + json.dumps(request['scope']), 'Constraints\n' + '\n'.join(request['constraints']),
         'Prohibited effects\n' + '\n'.join(PROHIBITIONS), 'Validation commands (argv JSON)\n' + '\n'.join(request['required_validation']),
         'Deliverables\n' + '\n'.join(request['deliverables']), 'Stop conditions\n' + '\n'.join(request['stop_conditions']),
