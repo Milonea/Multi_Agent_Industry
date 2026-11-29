@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import tempfile
 import time
 
@@ -29,6 +30,11 @@ WRAPPER_NAME = "global_route_hook.py"
 ROOT_MARKER = "INSTALLED_ROOT = None\n"
 STATUS_MESSAGE = "MAI 라우팅 확인 중"
 HOOK_TIMEOUT = 10
+# Claude Code: the wrapper's own child timeout is 9 s, so leave a clear margin, and make
+# a hook that cannot start, times out or prints invalid output block the prompt
+# (`onFailure`, Claude Code 2.1.295+), matching the wrapper's fail-closed delegation.
+CLAUDE_HOOK_TIMEOUT = 20
+CLAUDE_ON_FAILURE = "block"
 MAX_HOOKS_BYTES = 2_000_000
 _UNSAFE_COMMAND_CHARS = re.compile(r'["$`\\\n\r]')
 
@@ -110,12 +116,24 @@ def _load_hooks(path: Path, label: str = "Codex hooks.json") -> dict:
     return data
 
 
+def _expected_argv(wrapper_path: Path, host: str) -> list[str]:
+    return ["python3", str(wrapper_path), *HOSTS[host][2].split()]
+
+
 def _registered(hooks: dict, wrapper_path: Path, host: str = "codex") -> bool:
-    target = str(wrapper_path)
+    """True only when a hook runs exactly this wrapper with exactly this host's arguments."""
+
+    expected = _expected_argv(wrapper_path, host)
     for group in hooks["hooks"].get("UserPromptSubmit", []):
         for hook in group.get("hooks", []):
             command = hook.get("command") if isinstance(hook, dict) else None
-            if isinstance(command, str) and target in command and (host != "claude" or "--host claude" in command):
+            if not isinstance(command, str):
+                continue
+            try:
+                argv = shlex.split(command)
+            except ValueError:
+                continue
+            if argv == expected:
                 return True
     return False
 
@@ -129,7 +147,9 @@ def plan_install(*, codex_home: Path | None = None, config_dir: Path | None = No
     file_name, label, _ = HOSTS[host]
     wrapper_path = (config_dir or user_config_directory()) / "tools" / WRAPPER_NAME
     settings_home = (claude_config_dir or default_claude_config_dir()) if host == "claude" else (codex_home or default_codex_home())
-    hooks_path = settings_home / file_name
+    # Follow a symlinked settings file to its target so the link (for example a
+    # dotfiles checkout) is kept and the hook lands in the file the host reads.
+    hooks_path = (settings_home / file_name).resolve()
     if wrapper_path.parent.resolve().is_relative_to(mai_root.resolve()):
         raise HookInstallError("private configuration directory must be outside the checkout")
     text = wrapper_text(mai_root.resolve())
@@ -152,6 +172,21 @@ def _atomic_write(path: Path, text: str, mode: int) -> None:
         raise
 
 
+def _exclusive_write(path: Path, data: bytes) -> None:
+    """Create a new 0600 file; never overwrite an existing backup."""
+
+    candidate, counter = path, 1
+    while True:
+        try:
+            descriptor = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            break
+        except FileExistsError:
+            counter += 1
+            candidate = path.with_name(f"{path.name}-{counter}")
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(data)
+
+
 def apply_install(plan: InstallPlan) -> dict:
     changes = []
     if not plan.wrapper_current:
@@ -161,20 +196,30 @@ def apply_install(plan: InstallPlan) -> dict:
         changes.append("wrapper")
     if not plan.hook_registered:
         plan.hooks_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        mode = 0o600
-        if plan.hooks_path.exists():
-            mode = plan.hooks_path.stat().st_mode & 0o777
-            backup = plan.hooks_path.with_name(f"{plan.hooks_path.name}.mai-backup-{time.strftime('%Y%m%d%H%M%S')}")
-            backup.write_bytes(plan.hooks_path.read_bytes())
-            os.chmod(backup, 0o600)
-            changes.append("backup")
-        # Append only: existing groups keep their index, so their trust stays valid.
-        entry = {"type": "command", "command": plan.command, "timeout": HOOK_TIMEOUT}
-        if plan.host == "codex":
-            entry["statusMessage"] = STATUS_MESSAGE  # Claude Code entries keep to its documented fields.
-        plan.hooks["hooks"].setdefault("UserPromptSubmit", []).append({"hooks": [entry]})
-        _atomic_write(plan.hooks_path, json.dumps(plan.hooks, ensure_ascii=False, indent=2) + "\n", mode)
-        changes.append(plan.hooks_path.name)
+        label = HOSTS[plan.host][1]
+        # Re-read the latest file: another tool may have changed it since planning.
+        before = plan.hooks_path.read_bytes() if plan.hooks_path.exists() else None
+        latest = _load_hooks(plan.hooks_path, label)
+        if not _registered(latest, plan.wrapper_path, plan.host):
+            mode = 0o600
+            if before is not None:
+                mode = plan.hooks_path.stat().st_mode & 0o777
+                backup = plan.hooks_path.with_name(f"{plan.hooks_path.name}.mai-backup-{time.strftime('%Y%m%d%H%M%S')}")
+                _exclusive_write(backup, before)
+                changes.append("backup")
+            # Append only: existing groups keep their index, so their trust stays valid.
+            if plan.host == "claude":
+                entry = {"type": "command", "command": plan.command, "timeout": CLAUDE_HOOK_TIMEOUT,
+                         "onFailure": CLAUDE_ON_FAILURE}
+            else:
+                entry = {"type": "command", "command": plan.command, "timeout": HOOK_TIMEOUT,
+                         "statusMessage": STATUS_MESSAGE}
+            latest["hooks"].setdefault("UserPromptSubmit", []).append({"hooks": [entry]})
+            current = plan.hooks_path.read_bytes() if plan.hooks_path.exists() else None
+            if current != before:
+                raise HookInstallError(f"{label} changed during install; nothing was written, run the command again")
+            _atomic_write(plan.hooks_path, json.dumps(latest, ensure_ascii=False, indent=2) + "\n", mode)
+            changes.append(plan.hooks_path.name)
     registered = plan.hooks_path.name in changes
     return {"changed": changes, "trust_review_required": registered and plan.host == "codex",
             "restart_required": registered and plan.host == "claude"}
@@ -204,5 +249,6 @@ def run(args) -> int:
     if result["trust_review_required"]:
         print("Open Codex interactively once and trust the new UserPromptSubmit hook when prompted.", file=sys.stderr)
     if result["restart_required"]:
-        print("Start a new Claude Code session; running sessions keep the hooks they started with.", file=sys.stderr)
+        print("Claude Code usually picks up settings changes in running sessions; start a new session if the hook "
+              "does not run.", file=sys.stderr)
     return 0

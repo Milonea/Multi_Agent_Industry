@@ -70,7 +70,8 @@ def presentation_context(
     style = selected["style"].strip()
     identity_data = selected.get("identity_data")
     if not style and identity_data is None:
-        return ""
+        # A locale-only profile still sets the response language.
+        return response_language_directive(selected["locale"]).strip()
     tags = ", ".join(selected["tone_tags"])
     suffix = f" Tone tags: {tags}." if tags else ""
     context = f"presentation preference only ({selected['locale']}): {style}.{suffix}"

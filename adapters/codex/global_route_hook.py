@@ -63,6 +63,11 @@ def _block(reason: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
+    if arguments not in ([], ["--host", "claude"]):
+        # Never fall back to the Codex skip rule on an unexpected command line.
+        sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
+        _block("Multi Agent Industry route hook was called with unsupported arguments")
+        return 0
     claude_host = arguments == ["--host", "claude"]
     root = mai_root()
     route_hook = root / "adapters" / "codex" / "route_agent.py"

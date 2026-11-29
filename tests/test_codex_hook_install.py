@@ -6,7 +6,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from agent_runtime import codex_hook_install
 from agent_runtime.codex_hook_install import (
     HookInstallError, ROOT, STATUS_MESSAGE, apply_install, plan_install,
 )
@@ -129,7 +131,8 @@ class CodexHookInstallTests(unittest.TestCase):
         self.assertEqual(data["theme"], "auto")
         self.assertEqual(data["hooks"]["Stop"], [OTHER_GROUP])
         self.assertEqual(data["hooks"]["UserPromptSubmit"], [OTHER_GROUP, {"hooks": [
-            {"type": "command", "command": f'python3 "{wrapper}" --host claude', "timeout": 10}]}])
+            {"type": "command", "command": f'python3 "{wrapper}" --host claude', "timeout": 20,
+             "onFailure": "block"}]}])
         self.assertEqual(len(list(claude.glob("settings.json.mai-backup-*"))), 1)
         again = plan_install(host="claude", claude_config_dir=claude, config_dir=self.config_dir)
         self.assertTrue(again.up_to_date)
@@ -160,6 +163,65 @@ class CodexHookInstallTests(unittest.TestCase):
                                        capture_output=True, text=True, encoding="utf-8", env=env, timeout=30, check=False)
         self.assertEqual(claude_inside.returncode, 0)
         self.assertEqual(json.loads(claude_inside.stdout)["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
+        for extra in (["--host", "claude", "--unexpected"], ["--host", "codex"], ["--host"]):
+            odd = subprocess.run([sys.executable, str(wrapper), *extra], input=json.dumps(event), capture_output=True,
+                                 text=True, encoding="utf-8", env=env, timeout=30, check=False)
+            self.assertEqual(json.loads(odd.stdout)["decision"], "block", extra)
+
+    def claude_settings(self, payload):
+        claude = self.root / "claude"
+        claude.mkdir(exist_ok=True)
+        (claude / "settings.json").write_text(json.dumps(payload), encoding="utf-8")
+        return claude
+
+    def test_apply_merges_onto_changes_made_after_planning(self):
+        claude = self.claude_settings({"theme": "auto", "hooks": {}})
+        plan = plan_install(host="claude", claude_config_dir=claude, config_dir=self.config_dir)
+        (claude / "settings.json").write_text(json.dumps({"theme": "concurrent", "new_key": 1, "hooks": {}}),
+                                             encoding="utf-8")
+        apply_install(plan)
+        data = json.loads((claude / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual((data["theme"], data["new_key"]), ("concurrent", 1))
+        self.assertEqual(len(data["hooks"]["UserPromptSubmit"]), 1)
+
+    def test_change_during_apply_writes_nothing(self):
+        claude = self.claude_settings({"theme": "auto", "hooks": {}})
+        plan = plan_install(host="claude", claude_config_dir=claude, config_dir=self.config_dir)
+        original = codex_hook_install._load_hooks
+
+        def load_then_race(path, label="x"):
+            data = original(path, label)
+            path.write_text(json.dumps({"theme": "racing", "hooks": {}}), encoding="utf-8")
+            return data
+
+        with patch.object(codex_hook_install, "_load_hooks", side_effect=load_then_race):
+            with self.assertRaisesRegex(HookInstallError, "changed during install"):
+                apply_install(plan)
+        self.assertEqual(json.loads((claude / "settings.json").read_text(encoding="utf-8")),
+                         {"theme": "racing", "hooks": {}})
+
+    def test_symlinked_settings_keep_the_link(self):
+        target_dir = self.root / "dotfiles"
+        target_dir.mkdir()
+        target = target_dir / "settings.json"
+        target.write_text(json.dumps({"hooks": {}}), encoding="utf-8")
+        claude = self.root / "claude"
+        claude.mkdir()
+        (claude / "settings.json").symlink_to(target)
+        apply_install(plan_install(host="claude", claude_config_dir=claude, config_dir=self.config_dir))
+        self.assertTrue((claude / "settings.json").is_symlink())
+        self.assertEqual(len(json.loads(target.read_text(encoding="utf-8"))["hooks"]["UserPromptSubmit"]), 1)
+        self.assertEqual(len(list(target_dir.glob("settings.json.mai-backup-*"))), 1)
+
+    def test_registration_requires_the_exact_command(self):
+        wrapper = self.config_dir / "tools" / "global_route_hook.py"
+        for command, expected in ((f'python3 "{wrapper}" --host claude --unexpected', False),
+                                  (f"python3 '{wrapper}' --host claude", True),
+                                  (f'python3 "{wrapper}.bak" --host claude', False)):
+            claude = self.claude_settings({"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": command}]}]}})
+            with self.subTest(command=command):
+                self.assertEqual(plan_install(host="claude", claude_config_dir=claude,
+                                              config_dir=self.config_dir).hook_registered, expected)
 
     def test_cli_check_reports_status(self):
         command = [sys.executable, "-m", "agent_runtime", "install-codex-hook", "--codex-home", str(self.codex_home), "--check"]

@@ -383,6 +383,13 @@ class ResponseLanguageTests(unittest.TestCase):
         for text in ("final reports", "delegated worker reports", "original form", "explicitly asks"):
             self.assertIn(text, directive)
 
+    def test_locale_only_profile_still_sets_the_language(self) -> None:
+        from agent_runtime.persona import presentation_context
+        registry = AgentRegistry.from_dict(json.loads((ROOT / ".agents" / "registry.json").read_text(encoding="utf-8")))
+        context = presentation_context(registry.get("implementer"),
+                                       {"profile_id": "sample-locale-only", "locale": "ko-KR", "style": "", "tone_tags": []})
+        self.assertTrue(context.startswith("Response language: write every reply to the user in Korean (ko-KR)"))
+
 
 if __name__ == "__main__":
     unittest.main()
