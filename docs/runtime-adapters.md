@@ -72,11 +72,18 @@ Hook은 프롬프트 토큰의 형식·해석 문제와 권한·안전 문제를
 
 저장소의 `.codex/hooks.json`은 MAI 체크아웃 안에서 시작한 Codex 프로젝트에만 적용됩니다. 다른 저장소에서 연 세션도 같은 개인 프로젝트 오버레이와 작업 디렉터리 라우팅을 사용해야 한다면, 사용자가 검토한 작은 Wrapper를 사용자 범위 UserPromptSubmit Hook으로 등록할 수 있습니다. 공개 저장소에는 사용자 경로나 사용자 Hook 설정을 커밋하지 않습니다.
 
+기본 Wrapper는 `adapters/codex/global_route_hook.py`입니다. 다음 명령으로 설치합니다(macOS·Linux).
+
+    python -m agent_runtime install-codex-hook            # 설치 또는 갱신
+    python -m agent_runtime install-codex-hook --check    # 쓰기 없이 상태만 확인, 미설치·구버전이면 종료 코드 1
+
+설치 명령은 Wrapper를 저장소 밖 개인 설정 디렉터리의 `tools/global_route_hook.py`에 0600(디렉터리 0700)으로 복사하고 이 체크아웃의 절대 경로를 Wrapper 안에만 기록합니다. 그다음 Codex 사용자 `hooks.json`(기본 `CODEX_HOME` 또는 `~/.codex`, `--codex-home`으로 변경)에 이 Wrapper를 실행하는 UserPromptSubmit 그룹이 없을 때만 그룹을 맨 뒤에 추가합니다. 기존 그룹의 순서와 위치를 바꾸지 않아 기존 Hook의 신뢰 기록이 유지되며, 변경 전 `hooks.json.mai-backup-<시각>` 백업을 남깁니다. 이미 등록돼 있으면 Wrapper 파일만 갱신합니다. 명령 문자열이 같으므로 Wrapper만 바뀐 경우에는 신뢰를 다시 요청하지 않을 수 있습니다. Codex 신뢰 상태는 편집하지 않으므로, 새로 등록한 뒤에는 대화형 Codex 세션을 한 번 열어 Hook을 검토하고 신뢰합니다. 제거는 `hooks.json`에서 해당 그룹을 직접 지우면 됩니다. 뒤쪽 그룹의 위치가 바뀌면 그 그룹의 신뢰를 다시 요청받을 수 있습니다. Windows는 아직 지원하지 않습니다.
+
 Wrapper의 동작 경계는 다음과 같아야 합니다.
 
 1. 현재 작업 디렉터리가 MAI 체크아웃 또는 그 하위이면 아무 출력 없이 성공 종료해 프로젝트 로컬 Hook과 중복 실행하지 않습니다.
 2. MAI 체크아웃 또는 `adapters/codex/route_agent.py`를 찾을 수 없으면 아무 출력 없이 성공 종료합니다. 이 fail-open은 프레임워크가 설치되지 않았다는 이유로 모든 Codex 프롬프트를 막지 않기 위한 설치 경계입니다.
-3. MAI가 있으면 표준 입력을 그대로 해당 Adapter에 전달하고 표준 출력과 종료 상태를 그대로 반환합니다. Adapter가 시작된 뒤 Registry, 개인 파일, 라우트 상태나 Hook 입력이 안전하지 않을 때의 fail-closed 동작은 완화하지 않습니다.
+3. MAI가 있으면 표준 입력을 그대로 해당 Adapter에 전달하고 표준 출력을 그대로 반환합니다. Adapter가 실패하거나 시간 초과·빈 출력이면 차단 결정으로 바꿉니다. Adapter가 시작된 뒤 Registry, 개인 파일, 라우트 상태나 Hook 입력이 안전하지 않을 때의 fail-closed 동작은 완화하지 않습니다.
 4. Wrapper는 프롬프트를 기록하거나 개인 파일을 복사하지 않고, MAI를 자동으로 내려받거나 갱신하지 않으며, 고정된 로컬 체크아웃만 사용합니다.
 
 사용자 범위 Hook을 새로 추가하거나 바꾼 뒤에는 Codex가 표시하는 Hook과 명령을 검토하고 각 프로젝트에서 신뢰를 다시 설정해야 합니다. 중첩 Git 저장소는 바깥 저장소의 신뢰를 자동으로 상속한다고 가정하지 말고 각각 신뢰를 확인합니다. 사용자 설정 형식은 설치한 Codex CLI 버전의 안내를 따르며, Wrapper와 MAI 체크아웃을 먼저 읽은 뒤에만 활성화하세요.
