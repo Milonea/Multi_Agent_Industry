@@ -238,6 +238,20 @@ def _initial_branch_default(start_record: dict | None) -> dict:
     return {"initial_branch": "kept", "initial_branch_reason": "the worktree was not removed"}
 
 
+def _is_remote_default_branch(common: Path, branch: str) -> bool:
+    prefix = "refs/remotes/"
+    output = _git_dir(common, ["for-each-ref", "--format=%(refname)%09%(symref)", prefix])
+    for line in output.splitlines():
+        ref, separator, target = line.partition("\t")
+        if not separator or not ref.startswith(prefix) or not ref.endswith("/HEAD"):
+            continue
+        remote = ref[len(prefix):-len("/HEAD")]
+        target_prefix = prefix + remote + "/"
+        if remote and target.startswith(target_prefix) and target[len(target_prefix):] == branch:
+            return True
+    return False
+
+
 def _cleanup_initial_branch(start_record: dict | None) -> dict:
     """Delete the recorded original branch only after proving every safety condition."""
 
@@ -245,6 +259,9 @@ def _cleanup_initial_branch(start_record: dict | None) -> dict:
     if default["initial_branch"] == "not_recorded":
         return default
     branch = start_record["initial_branch"]
+    if branch in {"main", "master"}:
+        return {"initial_branch": "kept",
+                "initial_branch_reason": "initial branch is the repository default branch"}
     common = Path(start_record["git_common_dir"])
     if not common.is_absolute():
         return {"initial_branch": "kept", "initial_branch_reason": "recorded git metadata is invalid"}
@@ -252,6 +269,9 @@ def _cleanup_initial_branch(start_record: dict | None) -> dict:
     try:
         if _git_dir(common, ["check-ref-format", "--branch", branch]).strip() != branch:
             return {"initial_branch": "kept", "initial_branch_reason": "recorded initial branch is invalid"}
+        if _is_remote_default_branch(common, branch):
+            return {"initial_branch": "kept",
+                    "initial_branch_reason": "initial branch is the repository default branch"}
         refs = _git_dir(common, ["for-each-ref", "--format=%(refname)", ref]).splitlines()
         if ref not in refs:
             return {"initial_branch": "absent", "initial_branch_reason": "initial branch no longer exists"}

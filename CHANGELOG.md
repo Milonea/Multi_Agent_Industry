@@ -2,7 +2,7 @@
 
 ## 미출시
 
-- `delegate start --execute`가 Orca가 처음 만든 Worktree의 브랜치와 공통 Git 디렉터리를 개인 실행 기록에만 보관하고, 정리 뒤 그 원래 브랜치가 다른 Worktree에 체크아웃되지 않았으며 끝 Commit이 원격에 포함된 경우에만 `git branch -d`로 안전 삭제하도록 보완했습니다. 원격에 없는 Commit, 사용 중인 브랜치, 확인할 수 없는 상태는 이유와 함께 남기고 경로와 브랜치 이름은 출력하지 않습니다.
+- `delegate start --execute`가 Orca가 처음 만든 Worktree의 브랜치와 공통 Git 디렉터리를 개인 실행 기록에만 보관하고, 정리 뒤 그 원래 브랜치가 다른 Worktree에 체크아웃되지 않았으며 끝 Commit이 원격에 포함된 경우에만 `git branch -d`로 안전 삭제하도록 보완했습니다. `main`·`master`와 원격 HEAD가 가리키는 저장소 기본 브랜치는 삭제 대상에서 제외하며, 원격에 없는 Commit, 사용 중인 브랜치, 확인할 수 없는 상태도 이유와 함께 남기고 경로와 브랜치 이름은 출력하지 않습니다.
 - `dispatch-plan` spec 첫 줄을 `Route: project:<id> @agent:<id>`로 바꿨습니다. 이전 형식(`Project: project:...`, `Agent: @agent:...`)은 `Project:` 레이블이 빈 프로젝트 토큰으로 읽혀 Worker Hook에서 라우팅 경고가 났고, implementer 같은 구현 가능 Agent는 읽기 전용 coordinator로 낮아져 계획된 담당자와 페르소나가 적용되지 않았습니다. 구현 가능 Agent의 헤더가 경고 없이 라우팅되는지 확인하는 테스트를 추가했습니다.
 - `dispatch-plan`이 만드는 Orca Worker spec에 완료 보고의 제목 또는 본문 첫머리에서 담당 페르소나의 대화 이름과 말투를 사용하고, 페르소나 정보가 없으면 등록된 Agent ID를 사용하도록 안내를 추가했습니다. 이는 보고서 JSON의 식별자 필드나 상태를 바꾸지 않는 표현 규칙입니다.
 

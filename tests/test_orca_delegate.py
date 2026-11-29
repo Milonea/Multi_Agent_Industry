@@ -312,6 +312,27 @@ def git(*arguments, cwd=None):
 class DelegateCleanupTests(DelegateTestBase):
     """Cleanup uses real temporary git repositories and the fake Orca."""
 
+    def default_branch_worktree(self, name, branch):
+        origin = self.root / f"{name}-origin.git"
+        checkout = self.root / f"{name}-checkout"
+        worktree = self.root / f"{name}-worker"
+        git("init", "--bare", str(origin))
+        git("clone", str(origin), str(checkout))
+        (checkout / "README.md").write_text("sample\n", encoding="utf-8")
+        git("add", "README.md", cwd=checkout)
+        git("commit", "-m", "sample", cwd=checkout)
+        git("push", "-u", "origin", "main", cwd=checkout)
+        if branch != "main":
+            git("branch", branch, cwd=checkout)
+            git("push", "-u", "origin", branch, cwd=checkout)
+        git("--git-dir", str(origin), "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+        git("remote", "set-head", "origin", "--auto", cwd=checkout)
+        git("switch", "--detach", cwd=checkout)
+        git("worktree", "add", str(worktree), branch, cwd=checkout)
+        common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir",
+                          cwd=worktree).stdout.strip())
+        return checkout, worktree, common
+
     def linked_worktree(self, name, *, local_commit=False):
         origin = self.root / f"{name}-origin.git"
         checkout = self.root / f"{name}-checkout"
@@ -409,6 +430,32 @@ class DelegateCleanupTests(DelegateTestBase):
         self.assertNotIn(str(worktree), rendered)
         self.assertNotIn(str(common), rendered)
         self.assertNotIn(branch, rendered)
+
+    def test_repository_main_branch_is_kept(self):
+        checkout, worktree, _ = self.default_branch_worktree("default-main", "main")
+        task_id = "20261129-initial-main"
+        self.start_for_worktree(task_id, worktree)
+        git("worktree", "remove", str(worktree), cwd=checkout)
+        self.respond_for_worktree(worktree)
+
+        cleanup = self.finish_started(task_id)["cleanup"]
+
+        self.assertEqual((cleanup["worktree"], cleanup["initial_branch"]), ("already_removed", "kept"))
+        self.assertEqual(cleanup["initial_branch_reason"], "initial branch is the repository default branch")
+        self.assert_branch(checkout, "main", exists=True)
+
+    def test_remote_head_branch_is_kept(self):
+        checkout, worktree, _ = self.default_branch_worktree("default-remote-head", "stable")
+        task_id = "20261129-initial-remote-head"
+        self.start_for_worktree(task_id, worktree)
+        git("worktree", "remove", str(worktree), cwd=checkout)
+        self.respond_for_worktree(worktree)
+
+        cleanup = self.finish_started(task_id)["cleanup"]
+
+        self.assertEqual(cleanup["initial_branch"], "kept")
+        self.assertEqual(cleanup["initial_branch_reason"], "initial branch is the repository default branch")
+        self.assert_branch(checkout, "stable", exists=True)
 
     def test_initial_branch_with_commit_on_no_remote_is_kept(self):
         checkout, worktree, branch, _ = self.linked_worktree("local-only", local_commit=True)
