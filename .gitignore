@@ -13,3 +13,6 @@ build/
 dist/
 .agents/persona-settings.personal.json
 .agents/project-overlay.personal.json
+
+# macOS Finder metadata
+.DS_Store
