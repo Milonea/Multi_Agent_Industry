@@ -8,8 +8,8 @@
   "properties": {
     "contract_version": { "const": "2.0" },
     "task_id": { "type": "string", "pattern": "^[0-9]{8}-[A-Za-z0-9_-]+$" },
-    "route_id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
-    "agent_id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "route_id": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{1,63}$" },
+    "agent_id": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{1,63}$" },
     "runtime_agent": { "type": "string", "pattern": "^[a-z0-9_]+$" },
     "project_root": { "type": "string", "minLength": 1 },
     "scope": {

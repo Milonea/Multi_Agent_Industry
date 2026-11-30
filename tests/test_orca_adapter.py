@@ -70,6 +70,16 @@ class OrcaTests(unittest.TestCase):
                 plan(self.args)
         self.args.runtime_agent = None
 
+    def test_agents_with_underscores_can_be_planned(self):
+        # Registry ids such as documentation_specialist use underscores; the contract must accept them.
+        self.project['owner_agent_id'] = 'documentation_specialist'
+        self.save()
+        self.args.role = 'documentation_specialist'
+        output = plan(self.args)
+        validate(output['request'], 'request')
+        self.assertEqual(output['request']['agent_id'], 'documentation_specialist')
+        self.args.role = 'implementer'
+
     def test_refusals_and_hold_agent(self):
         for status in ('hold', 'inventory_only'):
             self.project['status'] = status
