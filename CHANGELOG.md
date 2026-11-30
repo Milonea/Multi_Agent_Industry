@@ -2,6 +2,7 @@
 
 ## 미출시
 
+- delegation request·result 계약의 `agent_id`·`route_id` 형식을 Registry 식별자 규칙(`^[a-z][a-z0-9._-]{1,63}$`)과 맞췄습니다. 이전에는 밑줄을 허용하지 않아 `documentation_specialist`, `release_manager` 같은 등록 Agent로 `dispatch-plan`·`delegate start`를 만들 수 없었습니다.
 - GitHub 비공개 취약점 보고 기능을 켜고, `SECURITY.md`와 Issue 템플릿의 보안 보고 안내를 비공개 보고 양식으로 바꿨습니다.
 
 ## 0.6.0 — 2026-11-30
