@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: 보안 취약점 보고
-    url: https://github.com/Milonea/Multi_Agent_Industry/blob/main/SECURITY.md
-    about: 보안 문제는 공개 Issue로 올리지 말고 SECURITY.md의 비공개 보고 절차를 따르세요.
+    url: https://github.com/Milonea/Multi_Agent_Industry/security/advisories/new
+    about: 보안 문제는 공개 Issue로 올리지 말고 GitHub 비공개 취약점 보고 양식으로 알려 주세요(SECURITY.md 참고).
