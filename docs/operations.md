@@ -192,11 +192,11 @@ launchd 프로세스는 Orca 터미널 밖이라 워커를 시작할 수 없습�
 | A 단일 학생 | 실제 | 통과 | `mai ask "<학생>에게 mai-sandbox README에 날짜를 추가하라고 해줘" --tick` → Claude 워커 1개 → `worker_done` → `mai finish` 완료. 약 4초 만에 시작함. 첫 실행에서 페르소나가 다른 학생으로 표시되는 버그를 찾아 수정함 |
 | B 병렬 | 실제 | 통과 | 서로 다른 저장소의 워커 2개가 서로 다른 worktree에서 동시에 실행됨. 둘 다 완료하는 데 약 69초 걸림 |
 | C 복수 모델 | 실제 | 통과 | "…divide 기능을 구현하고 교차 검증해줘" → Claude 구현 워커 완료 → 의존 업무로 Codex 검증 워커가 구현 브랜치에서 시작(`--base-branch`) → VALIDATION_PASS. 약 120초 걸림 |
-| D 외부 프로젝트 | 실제 | 통과 | A·B·C 모두 MAI 메인 세션에서 테스트 저장소 업무를 지시했고, 결과는 MAI 대기열의 `mai finish`로 돌아옴 |
+| D 외부 프로젝트 | 실제 | 통과 | MAI 체크아웃의 메인 세션에서 프로젝트 별칭만 넣어 지시함("샌드박스2 README에 … 추가하는 문서 업데이트를 구현해줘") → 외부 저장소 `mai-sandbox-2`의 worktree에서 워커 실행 → `worker_done` → MAI 대기열에서 `mai finish` 완료, PR·병합 증거는 `mai artifact`로 기록함. 약 41초 걸림 |
 | E 장애 복구 | 실제 | 통과 | 실행 중 워커를 `worker-stop`으로 중단 → `mai tick --reconcile`이 감지해 백오프 재시도 → 두 번째 시도는 대체 런타임(Codex)으로 완료함. 중단된 첫 시도의 worktree는 `delegate cleanup` 대상이 아니어서 수동으로 정리함 |
 | F 세션 재개 | 실제 | 통과 | 별도 Orca Claude 메인 세션 X가 업무를 접수·`claim`한 뒤 종료됨(터미널 해제). 맥락이 없는 새 세션 Y가 `mai status`·`mai show`로 실행 중 업무와 이벤트 3개를 확인하고, `tick --reconcile`(변화 없음) 뒤 `mai complete`로 이어받아 완료함 |
 | G 자동 개발·병합 | 실제 | 통과 | 워커 로컬 커밋 → Coordinator 검증 → push → PR → CI 통과 → squash merge. 테스트 저장소 PR 6건 |
-| H 개인 설정 보호 | 실제 | 통과 | 개인 금지어 59개로 `check_private_leaks.py` PASS. 검사 중 공개 예시에 남아 있던 개인 이름을 찾아 제거함 |
+| H 개인 설정 보호 | 실제 | 통과(이력 예외 1건) | 개인 금지어 59개로 작업 트리를 검사해 PASS. 병합한 MAI 커밋 diff, PR #41~#43 본문, 테스트 저장소 커밋·PR도 같은 금지어와 토큰·키 패턴으로 검사함. 커밋 작성자는 noreply 주소뿐임. #41 커밋 이력에 영문 이름 1건이 남았지만 #42에서 현재 파일에서는 지움(이력 재작성은 금지라 그대로 둠) |
 | I 리소스 제어 | 실제 | 통과 | 업무 3건 중 2건 실행, 1건은 "동시 워커 한도"로 대기열에 남았다가 다음 tick에서 시작됨 |
 | J 일일 보고 | 실제 | 통과 | `mai report --save`에 완료 7, 실패 1, 진행 2, 승인 대기 1이 모두 나옴. PR·병합 증거는 `mai artifact`로 기록함 |
 | launchd에서 워커 시작 | 실제 | 불가 확인 | 환경 변수가 없는 셸에서 `worker-start`가 `no_active_sender_terminal`로 거부됨. 무인 운영 구성을 바꾼 근거임 |
