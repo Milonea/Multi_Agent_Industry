@@ -14,7 +14,7 @@ from .registry import AgentRegistry
 from .routing import resolve_route, IMPLEMENTATION_PERMISSIONS
 from portfolio_control_plane.retry import TaskRetryState
 
-PROHIBITIONS = ['No external writes, deployment, paid services or destructive Git operations.',
+PROHIBITIONS = ['No paid services, real-money actions, deployment, force push or history rewrite; external writes only to owner services after validation passes.',
                 'Preserve unrelated changes and private data; do not launch other workers.']
 
 
