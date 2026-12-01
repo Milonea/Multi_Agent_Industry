@@ -73,8 +73,8 @@ MAI 메인 세션 하나에서 여러 프로젝트와 전문 에이전트에게 
 
 ## 자연어 업무 지시
 
-    ./scripts/mai ask "하레에게 포켓몬 트래커를 업데이트하라고 해줘" --tick
-    ./scripts/mai ask "치히로에게 개발 결과를 검증하라고 해줘"
+    ./scripts/mai ask "데브에게 트래커 앱을 업데이트하라고 해줘" --tick
+    ./scripts/mai ask "QA에게 개발 결과를 검증하라고 해줘"
     ./scripts/mai ask "트래커 기능을 구현하고 교차 검증해줘"      # 구현(Claude) → 검증(Codex), 의존성 자동 연결
     ./scripts/mai ask "지금 학생들이 무슨 일을 하고 있는지 알려줘"  # 현황
     ./scripts/mai ask "오늘 완료된 업무를 보고해줘"               # 일일 보고

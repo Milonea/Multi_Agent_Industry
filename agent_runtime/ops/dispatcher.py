@@ -2,7 +2,7 @@
 
 The main session (an LLM) may also submit structured tasks directly; this parser is
 the cheap, predictable path for everyday Korean/English instructions such as
-"하레에게 포켓몬 트래커를 업데이트하라고 해줘". It never calls a model.
+"데브에게 트래커 앱을 업데이트하라고 해줘". It never calls a model.
 """
 
 from __future__ import annotations

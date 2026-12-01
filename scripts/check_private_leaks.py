@@ -39,6 +39,14 @@ def _denylist() -> list[str]:
             if line.strip() and not line.startswith("#")]
 
 
+def term_matches(term: str, text: str) -> bool:
+    """ASCII terms match whole words (``Hare`` must not hit ``share``); others match substrings."""
+
+    if term.isascii():
+        return re.search(r"(?<![A-Za-z0-9])" + re.escape(term) + r"(?![A-Za-z0-9])", text, re.IGNORECASE) is not None
+    return term.lower() in text.lower()
+
+
 def _files(staged: bool) -> list[str]:
     command = ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"] if staged else ["git", "ls-files"]
     return [f for f in subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
@@ -64,9 +72,8 @@ def main(argv: list[str]) -> int:
         for label, pattern in PATTERNS.items():
             if pattern.search(text):
                 findings.append((name, label))
-        lowered = text.lower()
         for index, term in enumerate(terms):
-            if term.lower() in lowered:
+            if term_matches(term, text):
                 findings.append((name, f"denylist #{index + 1}"))  # never print the private term
     for name, label in findings:
         print(f"개인 데이터 의심: {name} ({label})", file=sys.stderr)
