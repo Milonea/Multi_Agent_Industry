@@ -13,6 +13,9 @@ build/
 dist/
 .agents/persona-settings.personal.json
 .agents/project-overlay.personal.json
+.agents/ops-config.personal.json
+ops-config.json
+private-denylist.txt
 
 # macOS Finder metadata
 .DS_Store

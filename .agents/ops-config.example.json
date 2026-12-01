@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0",
+  "limits": {
+    "max_workers": 2,
+    "max_retries": 3,
+    "backoff_seconds": [60, 300, 900],
+    "per_project_writers": 1
+  },
+  "runtime_policy": {
+    "default": "claude",
+    "by_role": { "architect": "codex", "validator": "codex", "reviewer": "codex" },
+    "fallback": { "claude": "codex", "codex": "claude" }
+  },
+  "main_agents": ["sample-lead"],
+  "agents": {
+    "sample-lead": {
+      "display_name": "Lead",
+      "aliases": ["리드"],
+      "role": "coordinator",
+      "main_session": true
+    },
+    "sample-planner": {
+      "display_name": "Planner",
+      "role": "architect",
+      "skills": ["계획", "우선순위"],
+      "main_session": true
+    },
+    "sample-developer": {
+      "display_name": "Developer",
+      "aliases": ["개발자"],
+      "role": "implementer",
+      "skills": ["개발", "구현"],
+      "default_runtime": "claude",
+      "fallback_runtime": "codex",
+      "max_concurrent": 1
+    },
+    "sample-qa": {
+      "display_name": "QA",
+      "role": "validator",
+      "skills": ["테스트", "보안", "코드 리뷰"],
+      "default_runtime": "codex"
+    },
+    "sample-researcher": {
+      "display_name": "Researcher",
+      "role": "researcher",
+      "skills": ["조사", "모니터링"],
+      "projects": ["*"]
+    }
+  },
+  "projects": {
+    "sample-project": {
+      "aliases": ["샘플 프로젝트"],
+      "orca_repo_id": "sample-orca-repo-id",
+      "auto_commit": true,
+      "auto_push": true,
+      "auto_merge": true,
+      "serialize_writes": true
+    }
+  }
+}
