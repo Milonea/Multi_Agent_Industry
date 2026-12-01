@@ -333,8 +333,9 @@ class DelegateStartTests(DelegateTestBase):
     def test_failed_and_unknown_starts_are_recorded_without_retry(self):
         self.start_response({"ok": False, "error": {"code": "agent_readiness", "failedStage": "launch",
                                                     "message": "synthetic /path/to/detail"}})
-        with self.assertRaisesRegex(DelegateError, "did not start the worker \\(agent_readiness\\)"):
+        with self.assertRaisesRegex(DelegateError, "did not start the worker \\(agent_readiness\\)") as raised:
             start(self.start_args())
+        self.assertEqual(raised.exception.code, "agent_readiness")
         record = json.loads((self.run_dir() / "start.json").read_text(encoding="utf-8"))
         self.assertEqual(record["state"], "start_failed")
         self.assertEqual((record["code"], record["failedStage"]), ("agent_readiness", "launch"))

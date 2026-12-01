@@ -259,6 +259,38 @@ class OrcaTests(unittest.TestCase):
         report_file.write_text(json.dumps(extra), encoding='utf-8')
         self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
+    def test_explicit_persona_profile_overrides_role_assignment(self):
+        personal = self.root / 'persona.json'
+        profiles = {pid: {'profile_id': pid, 'locale': 'ko-KR', 'style': style, 'tone_tags': ['concise']}
+                    for pid, style in (('sample-role-style', 'role assigned style'), ('sample-named', 'named student style'))}
+        personal.write_text(json.dumps({'schema_version': '1.0', 'scope': 'personal', 'profiles': profiles,
+                                        'default_profile_id': None,
+                                        'assignments': {'agents': {}, 'roles': {'implementer': 'sample-role-style'}}}),
+                            encoding='utf-8')
+        personal.chmod(0o600)
+        with patch.dict(os.environ, {'MULTI_AGENT_INDUSTRY_PERSONA_SETTINGS': str(personal)}):
+            self.assertIn('role assigned style', plan(self.args)['spec'])
+            self.args.persona_profile = 'sample-named'
+            output = plan(self.args)
+            self.assertIn('named student style', output['spec'])
+            self.assertNotIn('role assigned style', output['spec'])
+            self.assertIn('Route: project:sample-project @agent:implementer persona:sample-named', output['spec'])
+            self.args.persona_profile = 'sample-missing'
+            with self.assertRaises(ValueError):
+                plan(self.args)
+
+    def test_base_branch_for_dependent_task(self):
+        self.args.orca_repo_id = 'repo-1'
+        self.assertNotIn('--base-branch', plan(self.args)['argv'])
+        self.args.base_branch = 'owner/20261201-impl-1-a1'
+        output = plan(self.args)
+        self.assertEqual(output['argv'][output['argv'].index('--base-branch') + 1], 'owner/20261201-impl-1-a1')
+        self.assertIn('Starting point', output['spec'])
+        for unsafe in ('-x', 'a..b', 'a b', 'refs/', 'x.lock', '$(id)'):
+            self.args.base_branch = unsafe
+            with self.assertRaises(ValueError):
+                plan(self.args)
+
     def test_plan_instructs_worker_done_persona_identity(self):
         spec = plan(self.args)['spec']
         report_section = spec.split('\n\nReport\n', 1)[1]

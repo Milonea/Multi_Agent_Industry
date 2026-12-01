@@ -429,6 +429,15 @@ class PersonaLayers:
             return ResolvedPersona(profile_id=profile_id, profile=profile, source=source)
         return None
 
+    def profile(self, profile_id: str) -> ResolvedPersona:
+        """Return one explicitly named profile (personal first, then shared)."""
+
+        profile_id = _identifier(profile_id, "profile_id")
+        profile = self.personal_settings.profiles.get(profile_id) or self.global_settings.profiles.get(profile_id)
+        if profile is None:
+            raise PersonaSettingsError("requested persona profile is not configured")
+        return ResolvedPersona(profile_id=profile_id, profile=profile, source="explicit")
+
     def presentation_policy(self) -> dict[str, Any]:
         """Return shared policy overlaid by personal policy (personal wins per key)."""
 

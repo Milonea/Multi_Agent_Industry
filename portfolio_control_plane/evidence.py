@@ -184,7 +184,7 @@ class EvidenceReport:
         lines = [
             f"Run {self.run_id} · {self.project} · {self.final_state}",
             f"Capability: {self.capability} · head: {self.head_sha}",
-            f"Tests: {', '.join(f'{item.get('name')}={item.get('status')}' for item in self.tests) or 'none'}",
+            "Tests: " + (", ".join(f"{item.get('name')}={item.get('status')}" for item in self.tests) or "none"),
             f"Changed paths: {len(self.changed_paths)} · external writes: {self.external_writes.get('count', 0)}",
         ]
         if self.stale_links():

@@ -149,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     dispatch = commands.add_parser('dispatch-plan', help='Plan an Orca dispatch without executing it')
     for name in ('project', 'role', 'objective-file', 'task-id'):
         dispatch.add_argument('--' + name, required=True)
-    for name in ('agent', 'output-dir', 'orca-repo-id'):
+    for name in ('agent', 'output-dir', 'orca-repo-id', 'persona-profile', 'base-branch'):
         dispatch.add_argument('--' + name)
     dispatch.add_argument('--runtime-agent', help='Override the project runtime agent kind (codex or claude)')
     dispatch.set_defaults(run=run)
@@ -161,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     start = delegate_commands.add_parser('start', help='Plan a dispatch and, with --execute, start the worker')
     for name in ('project', 'role', 'objective-file', 'task-id'):
         start.add_argument('--' + name, required=True)
-    for name in ('agent', 'runtime-agent', 'orca-repo-id'):
+    for name in ('agent', 'runtime-agent', 'orca-repo-id', 'persona-profile', 'base-branch'):
         start.add_argument('--' + name)
     start.add_argument('--orca', help='Absolute path of the Orca executable (default: ORCA_CLI_COMMAND)')
     start.add_argument('--execute', action='store_true', help='Start the worker; without it only the plan is printed')

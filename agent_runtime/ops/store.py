@@ -95,6 +95,16 @@ def _ensure_private_dir(path: Path) -> None:
         os.chmod(path, 0o700)
 
 
+def write_private_text(path: Path, text: str) -> None:
+    """Write a file readable only by the owner (0600), also when it already exists."""
+
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(text)
+    if os.name == "posix":
+        os.chmod(path, 0o600)
+
+
 class Store:
     def __init__(self, directory: Path | None = None):
         self.directory = Path(directory) if directory else ops_directory()
