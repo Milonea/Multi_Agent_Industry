@@ -32,6 +32,8 @@ jobs:
         run: python scripts/validate_repo.py
       - name: Agent Registry 검사
         run: python -m agent_runtime validate
+      - name: 개인 데이터 유출 검사
+        run: python scripts/check_private_leaks.py
 
   # Extra platform job: runs the same commands on a case- and Unicode-normalization-
   # insensitive filesystem so the path identity tests are not skipped. The required

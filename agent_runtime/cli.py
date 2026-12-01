@@ -201,6 +201,9 @@ def main(argv: list[str] | None = None) -> int:
     ingest.add_argument('--report')
     ingest.set_defaults(run=run)
 
+    from .ops.cli import add_parser as add_ops_parser
+    add_ops_parser(commands)
+
     validate = commands.add_parser("validate", help="공통 Agent Registry 검사")
     validate.add_argument("--registry", default=".agents/registry.json", help="검사할 JSON 레지스트리 경로")
     validate.set_defaults(run=_validate_registry)

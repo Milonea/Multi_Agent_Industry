@@ -1,0 +1,5 @@
+#!/bin/sh
+# MAI operations entrypoint: runs `python -m agent_runtime mai ...` from this checkout.
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT" || exit 1
+exec "${MAI_PYTHON:-python3}" -m agent_runtime mai "$@"
