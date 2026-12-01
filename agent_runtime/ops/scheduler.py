@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .config import OpsConfig
 from .memory import Memory
-from .store import Store, StoreError, now_iso
+from .store import Store, StoreError, now_iso, write_private_text
 from .tasks import (ASSIGNED, BLOCKED, COMPLETED, FAILED, PENDING, REVIEWING, RUNNING, TaskQueue)
 
 
@@ -54,9 +54,10 @@ class OrcaExecutor(Executor):
     def start(self, task, objective, attempt, runtime, orca_repo_id):
         from ..orca_delegate import DelegateError, start
         directory = self.ops_dir / "tasks" / task["id"]
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        directory.parent.mkdir(mode=0o700, exist_ok=True)  # every level private, not only the leaf
+        directory.mkdir(mode=0o700, exist_ok=True)
         objective_file = directory / f"objective-a{attempt}.txt"
-        objective_file.write_text(objective, encoding="utf-8")
+        write_private_text(objective_file, objective)
         delegate_task_id = f"{task['id']}-a{attempt}"
         args = argparse.Namespace(project=task["project"], role=task["role"], objective_file=str(objective_file),
                                   task_id=delegate_task_id, agent=None, runtime_agent=runtime,
@@ -190,7 +191,8 @@ class Scheduler:
                 self.queue.checkpoint(task["id"], settled_at=now_iso(), outcome="succeeded")
                 summary["settled"].append(task["id"])
             else:
-                reason = f"워커 실패 (outcome={state.get('outcome')})"
+                reason = (f"워커가 성공 보고 없이 끝남 (outcome={state.get('outcome') or '없음'}, "
+                          f"liveness={state.get('liveness') or '알 수 없음'})")
                 updated = self.queue.schedule_retry(task["id"], reason, self.config.limits["backoff_seconds"])
                 (summary["failed"] if updated["status"] == FAILED else summary["retried"]).append(task["id"])
 

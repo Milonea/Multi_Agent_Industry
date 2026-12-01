@@ -5,6 +5,8 @@ do not show that a real Orca worker ran; real Orca checks are manual (docs/opera
 """
 import argparse
 import datetime
+import io
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -381,6 +383,29 @@ class ConfigTests(unittest.TestCase):
             Store(ROOT / "ops-data")
 
 
+class CliEvidenceTests(unittest.TestCase):
+    def run_mai(self, *argv):
+        from agent_runtime.cli import main
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = main(["mai", "--json", *argv])
+        return code, out.getvalue()
+
+    def test_artifacts_recorded_on_complete_and_after_finish(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                "MULTI_AGENT_INDUSTRY_OPS_DIR": str(Path(tmp) / "ops"),
+                "MULTI_AGENT_INDUSTRY_OPS_CONFIG": str(Path(tmp) / "absent-ops.json"),
+                "MULTI_AGENT_INDUSTRY_PROJECT_OVERLAY": str(Path(tmp) / "absent-overlay.json")}):
+            code, out = self.run_mai("submit", "--agent", "coordinator", "--execution", "main", "--objective", "x")
+            task_id = json.loads(out)["id"]
+            self.run_mai("claim", task_id)
+            code, out = self.run_mai("complete", task_id, "--summary", "done", "--artifact", "pr=#5")
+            self.assertEqual(json.loads(out)["artifacts"], [{"kind": "pr", "ref": "#5"}])
+            code, out = self.run_mai("artifact", task_id, "--artifact", "merge=abc1234")
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out)["artifacts"][-1], {"kind": "merge", "ref": "abc1234"})
+
+
 class OrcaExecutorWiringTests(unittest.TestCase):
     """Checks the arguments handed to the existing delegate commands (no Orca run)."""
 
@@ -413,6 +438,18 @@ class OrcaExecutorWiringTests(unittest.TestCase):
                                                    "o", 1, "claude", None)
         self.assertTrue(result["blocked"])
         self.assertEqual(result["code"], "no_active_sender_terminal")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions")
+    def test_private_directories_are_private_at_every_level(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("agent_runtime.orca_delegate.start",
+                                                         lambda args: {"dispatch_id": "ctx_1"}):
+            ops = Path(tmp) / "ops"
+            ops.mkdir(mode=0o700)
+            OrcaExecutor(ops).start({"id": "20260101-x-1", "project": "p", "role": "r"}, "o", 1, "claude", None)
+            Memory(ops).add("agent", "sample", "note")
+            for path in (ops / "tasks", ops / "tasks" / "20260101-x-1", ops / "memory", ops / "memory" / "agent"):
+                self.assertEqual(path.stat().st_mode & 0o777, 0o700, path.name)
+            self.assertEqual((ops / "tasks" / "20260101-x-1" / "objective-a1.txt").stat().st_mode & 0o777, 0o600)
 
     def test_unknown_start_is_flagged(self):
         from agent_runtime.orca_delegate import DelegateError

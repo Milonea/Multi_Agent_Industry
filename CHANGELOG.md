@@ -5,7 +5,16 @@
 - 단일 메인 세션 운영 계층 `python -m agent_runtime mai`를 추가했습니다. SQLite 기반 업무 대기열(10개 상태, 우선순위, 의존성, 재시도·백오프, 체크포인트, 중복 접수 방지), 결정적 자연어 디스패처(이름·별칭·스킬·프로젝트 별칭, 구현→교차 검증 분해), 동시 워커·에이전트·프로젝트 한도를 지키는 스케줄러, 고위험 범주 승인 대기열, user·org·agent·project·task 계층형 기억, 현황·일일 보고를 제공합니다. 워커 실행은 기존 `delegate start/status/finish`를 그대로 사용합니다.
 - 에이전트·프로젝트 운영 설정을 저장소 밖 `ops-config.json`으로 분리하고 합성 예제(`.agents/ops-config.example.json`)를 추가했습니다.
 - Claude Code 메인 세션 명령(`.claude/commands/mai.md`), `scripts/mai`, launchd 템플릿, 커밋 전 개인 데이터 검사(`scripts/check_private_leaks.py`)와 한국어 사용 안내(`docs/operations.md`)를 추가했습니다.
-- 운영 계층 테스트는 가짜 Executor 기반 Mock 테스트이며, 실제 Orca 워커 연동은 아직 수동 검증 대상입니다.
+- 실제 Orca 1.4.284 워커로 인수 시나리오를 실행했습니다. 결과와 Orca 기능 확인표는 `docs/operations.md`의 "검증 범위"와 `docs/orca-capabilities.md`에 있습니다.
+- Orca는 Orca 터미널 밖(launchd 등)에서 시작한 워커를 `no_active_sender_terminal`로 거부합니다. 이 거부는 `차단됨`으로 분류하고 시도 횟수를 쓰지 않습니다. 무인 운영은 Orca automation과 잠자기 방지 LaunchAgent(`caffeinate -s`) 구성으로 바꿨습니다.
+- `mai tick`과 `mai run`은 실행 중 워커를 주기적으로 조회하지 않습니다(Orca 폴링 금지 원칙). 결과는 `worker_done` → `mai finish`로 받고, 세션을 다시 열 때만 `mai tick --reconcile`로 한 번 조회합니다.
+- 학생의 `persona_profile`이 워커 지시문과 워커 Hook에 함께 적용됩니다. Hook은 표현만 바꾸는 `persona:<profile_id>` 토큰을 읽으며, 이 토큰의 경고는 라우팅을 낮추지 않습니다.
+- 교차 검증처럼 앞 업무에 의존하는 업무는 앞 업무 워커의 브랜치에서 시작합니다(`delegate start --base-branch`).
+- `mai artifact <id> --artifact kind=ref`로 워커가 끝난 뒤의 PR·병합 증거를 기록합니다. 일일 보고의 "커밋 및 PR"에 나타납니다.
+- 개인 운영 디렉터리의 하위 디렉터리(700)와 파일(600) 권한을 모든 단계에 적용했습니다.
+- 여러 단어로 된 기술 이름(예: "기능 구현")이 활용형 문장에도 일치합니다.
+- Python 3.10에서 문법 오류가 나던 f-string을 고쳤습니다. 최소 지원 버전 CI Job(`validate-py310`)을 추가하고, 3.10 미만에서는 명확한 안내와 함께 종료합니다.
+- 공개 예시의 개인 이름을 제거하고, 유출 검사가 영문 금지어를 단어 경계로 비교하게 했습니다.
 
 ## 0.6.1 — 2026-11-30
 

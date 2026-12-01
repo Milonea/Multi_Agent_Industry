@@ -181,4 +181,28 @@ launchd 프로세스는 Orca 터미널 밖이라 워커를 시작할 수 없습�
 
 ## 검증 범위
 
-`tests/test_ops.py`는 가짜 Executor를 쓰는 Mock 테스트입니다. 대기열·배정·재시도·승인·보고 논리를 검증하지만 실제 Orca 워커 실행을 증명하지 않습니다. 실제 연동은 Orca가 설치된 Mac에서 `mai doctor` → 테스트 프로젝트로 `mai ask ... --tick` → `worker_done` → `mai finish` 순서로 확인하고 결과를 기록합니다.
+`tests/test_ops.py`는 가짜 Executor를 쓰는 Mock 테스트입니다. 대기열·배정·재시도·승인·보고 논리를 검증하지만 실제 Orca 워커 실행을 증명하지 않습니다.
+
+### 실제 Orca 인수 테스트 (2026-12-01)
+
+조건: macOS, Orca 1.4.284, Python 3.14. 테스트 전용 비공개 저장소 2개(`mai-sandbox`, `mai-sandbox-2`)만 사용했습니다. 메인 세션은 Orca 안의 Claude Code 세션입니다. 소요 시간은 접수부터 결과 수집까지입니다.
+
+| 시나리오 | 구분 | 결과 | 근거 |
+| --- | --- | --- | --- |
+| A 단일 학생 | 실제 | 통과 | `mai ask "<학생>에게 mai-sandbox README에 날짜를 추가하라고 해줘" --tick` → Claude 워커 1개 → `worker_done` → `mai finish` 완료. 약 4초 만에 시작함. 첫 실행에서 페르소나가 다른 학생으로 표시되는 버그를 찾아 수정함 |
+| B 병렬 | 실제 | 통과 | 서로 다른 저장소의 워커 2개가 서로 다른 worktree에서 동시에 실행됨. 둘 다 완료하는 데 약 69초 걸림 |
+| C 복수 모델 | 실제 | 통과 | "…divide 기능을 구현하고 교차 검증해줘" → Claude 구현 워커 완료 → 의존 업무로 Codex 검증 워커가 구현 브랜치에서 시작(`--base-branch`) → VALIDATION_PASS. 약 120초 걸림 |
+| D 외부 프로젝트 | 실제 | 통과 | A·B·C 모두 MAI 메인 세션에서 테스트 저장소 업무를 지시했고, 결과는 MAI 대기열의 `mai finish`로 돌아옴 |
+| E 장애 복구 | 실제 | 통과 | 실행 중 워커를 `worker-stop`으로 중단 → `mai tick --reconcile`이 감지해 백오프 재시도 → 두 번째 시도는 대체 런타임(Codex)으로 완료함. 중단된 첫 시도의 worktree는 `delegate cleanup` 대상이 아니어서 수동으로 정리함 |
+| F 세션 재개 | 부분 | 부분 통과 | 매번 새 프로세스로 `mai status`·`mai show`를 실행해 SQLite 상태가 유지되는 것을 확인함. 메인 세션 자체를 닫았다 다시 여는 확인은 하지 않음 |
+| G 자동 개발·병합 | 실제 | 통과 | 워커 로컬 커밋 → Coordinator 검증 → push → PR → CI 통과 → squash merge. 테스트 저장소 PR 6건 |
+| H 개인 설정 보호 | 실제 | 통과 | 개인 금지어 59개로 `check_private_leaks.py` PASS. 검사 중 공개 예시에 남아 있던 개인 이름을 찾아 제거함 |
+| I 리소스 제어 | 실제 | 통과 | 업무 3건 중 2건 실행, 1건은 "동시 워커 한도"로 대기열에 남았다가 다음 tick에서 시작됨 |
+| J 일일 보고 | 실제 | 통과 | `mai report --save`에 완료 7, 실패 1, 진행 2, 승인 대기 1이 모두 나옴. PR·병합 증거는 `mai artifact`로 기록함 |
+| launchd에서 워커 시작 | 실제 | 불가 확인 | 환경 변수가 없는 셸에서 `worker-start`가 `no_active_sender_terminal`로 거부됨. 무인 운영 구성을 바꾼 근거임 |
+
+확인하지 않은 것:
+
+- 클램쉘 + 외부 모니터 끔 상태에서 시스템이 깨어 있는지
+- Orca automation의 실제 주기 실행
+- 사용량 한도에 걸렸을 때 Orca가 돌려주는 오류 코드

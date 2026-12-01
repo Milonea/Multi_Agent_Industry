@@ -21,7 +21,7 @@ from .dispatcher import plan_request
 from .memory import SCOPES, Memory
 from .report import daily_report, status_report
 from .scheduler import OrcaExecutor, Scheduler
-from .store import Store, StoreError
+from .store import Store, StoreError, write_private_text
 from .tasks import (ASSIGNED, AWAITING_APPROVAL, BLOCKED, CANCELLED, COMPLETED, FAILED, PENDING, REVIEWING,
                     RUNNING, STATUS_LABELS_KO, TaskQueue)
 
@@ -144,7 +144,7 @@ def cmd_report(ctx: Context, args) -> int:
         directory = ctx.store.directory / "reports"
         directory.mkdir(mode=0o700, exist_ok=True)
         path = directory / f"daily-{(day or datetime.date.today()).isoformat()}.md"
-        path.write_text(text, encoding="utf-8")
+        write_private_text(path, text)
         text += f"\n\n(저장됨: {path})"
     _emit(args, text, {"markdown": text})
     return 0
@@ -199,6 +199,17 @@ def _artifacts(values: list[str] | None) -> list[dict]:
     return out
 
 
+def cmd_artifact(ctx: Context, args) -> int:
+    """Record evidence produced after a task's worker finished (for example the coordinator's PR and merge)."""
+
+    task = ctx.queue.get(args.task_id)
+    if task is None:
+        raise StoreError("unknown task")
+    task = ctx.queue.add_artifacts(task["id"], _artifacts(args.artifact))
+    _emit(args, f"`{task['id']}` 기록 {len(args.artifact)}건 추가", task)
+    return 0
+
+
 def cmd_claim(ctx: Context, args) -> int:
     task = ctx.queue.get(args.task_id)
     if task is None or task["status"] not in {ASSIGNED, PENDING}:
@@ -218,7 +229,7 @@ def cmd_complete(ctx: Context, args) -> int:
         raise StoreError("Orca tasks are completed with `mai finish --report`; use --force-manual only after review")
     if task["status"] in {PENDING, ASSIGNED}:
         task = ctx.queue.transition(task["id"], ASSIGNED) if task["status"] == PENDING else task
-    if task["artifacts"] is not None and args.artifact:
+    if args.artifact:
         ctx.queue.add_artifacts(task["id"], _artifacts(args.artifact))
     task = ctx.queue.transition(task["id"], COMPLETED, result={"summary": args.summary, "status": "completed"})
     if args.summary:
@@ -395,6 +406,11 @@ def add_parser(commands) -> None:
     finish.add_argument("task_id")
     finish.add_argument("--report", required=True)
     finish.set_defaults(handler=cmd_finish)
+    artifact = sub.add_parser("artifact", help="업무 증거 추가 (커밋·PR·병합·검증)")
+    artifact.add_argument("task_id")
+    artifact.add_argument("--artifact", action="append", required=True,
+                          help="kind=ref (commit=, pr=, merge=, validation=, file=)")
+    artifact.set_defaults(handler=cmd_artifact)
     claim = sub.add_parser("claim", help="메인 세션 업무 처리 시작")
     claim.add_argument("task_id")
     claim.set_defaults(handler=cmd_claim)
