@@ -35,6 +35,24 @@ jobs:
       - name: 개인 데이터 유출 검사
         run: python scripts/check_private_leaks.py
 
+  # Minimum supported version: catches syntax newer than the documented Python 3.10 floor.
+  validate-py310:
+    name: validate-py310
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: 저장소 가져오기
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Python 설정
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.10"
+      - name: 계약 및 회귀 테스트
+        run: python -m unittest discover -s tests -v
+      - name: Agent Registry 검사
+        run: python -m agent_runtime validate
+
   # Extra platform job: runs the same commands on a case- and Unicode-normalization-
   # insensitive filesystem so the path identity tests are not skipped. The required
   # integrated check remains the "validate" job above.

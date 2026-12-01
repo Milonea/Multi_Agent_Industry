@@ -49,9 +49,10 @@ from agent_runtime.routing import (  # noqa: E402
 # token. Quoting or code formatting does not hide a token: a selection inside quotes,
 # inline code or a fenced block is read like plain text.
 _TOKEN_CHUNK = re.compile(r"[^\s,;'\"`\x00-\x1f\x7f]+")
-_TOKEN_START = re.compile(r"(support:agent:|@agent:|project:|role:)", re.IGNORECASE | re.ASCII)
+_TOKEN_START = re.compile(r"(support:agent:|@agent:|project:|role:|persona:)", re.IGNORECASE | re.ASCII)
 _NON_ASCII = re.compile(r"[^\x00-\x7f]")
-_TOKEN_KINDS = {"@agent:": "agent", "project:": "project", "role:": "role", "support:agent:": "support"}
+_TOKEN_KINDS = {"@agent:": "agent", "project:": "project", "role:": "role", "support:agent:": "support",
+                "persona:": "persona"}
 # Only the first distinct values of each kind take part in selection; the hold check
 # still sees every registered value.
 _MAX_TOKEN_VALUES_PER_KIND = 64
@@ -111,6 +112,19 @@ _WARNINGS = {
     ),
     "support_limit": (
         "Routing warning: supporting agent tokens beyond the supported number of distinct values were ignored."
+    ),
+    # persona:<profile_id> selects presentation only. Its warnings never degrade a route.
+    "persona_invalid": (
+        "Presentation warning: a persona token was ignored because its value is not a valid identifier."
+    ),
+    "persona_unavailable": (
+        "Presentation warning: a persona token was ignored because the profile is not configured."
+    ),
+    "persona_multiple": (
+        "Presentation warning: persona tokens were ignored because they specify multiple distinct values."
+    ),
+    "persona_limit": (
+        "Presentation warning: persona tokens beyond the supported number of distinct values were ignored."
     ),
     "degraded": (
         "Routing warning: a write-capable route was not applied because part of the routing request was "
@@ -397,6 +411,24 @@ def _supporting_agents(
     return tuple(sorted(_capped(supports, "support", warnings)))
 
 
+def _persona_selection(layers, raw_values: list[str], warnings: list[str]):
+    """Return an explicitly named persona profile, or None to use normal resolution.
+
+    Presentation only: it never changes the active agent, role, permissions or route.
+    """
+
+    values, _ = _distinct_valid(raw_values, "persona", warnings)
+    selected = _one_selection(_capped(values, "persona", warnings), multiple_warning="persona_multiple",
+                              warnings=warnings)
+    if selected is None:
+        return None
+    try:
+        return layers.profile(selected)
+    except PersonaSettingsError:
+        _warn(warnings, "persona_unavailable")
+        return None
+
+
 def _route_has_implementation_agent(registry: AgentRegistry, state: ConversationState) -> bool:
     return any(
         is_implementation_capable(registry.get(agent_id))
@@ -462,6 +494,7 @@ def handle(event: dict[str, Any]) -> dict[str, Any]:
         raise HookError("persona settings could not be validated") from exc
 
     warnings: list[str] = []
+    presentation_warnings: list[str] = []  # never trigger degraded routing
     probe_agents: list[str] = []
     probe_projects: list[str] = []
     tokens = _lex_tokens(prompt)
@@ -548,7 +581,11 @@ def handle(event: dict[str, Any]) -> dict[str, Any]:
     agent = registry.get(decision.state.active_agent_id)
     assert agent is not None
     active_project = decision.state.active_project_id
-    selected_persona = persona_layers.resolve(agent, project_id=active_project)
+    selected_persona = None
+    if decision.route_source != "degraded":
+        selected_persona = _persona_selection(persona_layers, tokens["persona"], presentation_warnings)
+    if selected_persona is None:
+        selected_persona = persona_layers.resolve(agent, project_id=active_project)
     persona_context = presentation_context(
         agent,
         selected_persona.profile if selected_persona is not None else None,
@@ -569,8 +606,8 @@ def handle(event: dict[str, Any]) -> dict[str, Any]:
         "state. Respect the actual runtime sandbox and keep the coordinator as final report owner. "
         "Accept completion only when the runtime actually starts the Agent and provides evidence."
     )
-    if warnings:
-        context += " " + " ".join(warnings)
+    if warnings or presentation_warnings:
+        context += " " + " ".join(warnings + presentation_warnings)
     if persona_context:
         context += " " + persona_context
         policy_context = presentation_policy_context(persona_layers.presentation_policy())

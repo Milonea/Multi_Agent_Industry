@@ -43,7 +43,8 @@ class Memory:
         entry = {"at": now_iso(), "kind": kind, "text": text[:MAX_ENTRY_CHARS], "tags": tags or [],
                  "task_id": task_id}
         path = self._file(scope, key)
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.root.mkdir(mode=0o700, exist_ok=True)  # every level private, not only the leaf
+        path.parent.mkdir(mode=0o700, exist_ok=True)
         new = not path.exists()
         with path.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(entry, ensure_ascii=False) + "\n")

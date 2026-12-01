@@ -64,6 +64,10 @@ _SETTLED_DISPATCH_STATUSES = {"completed", "failed"}
 class DelegateError(ValueError):
     """Refusal whose message contains no private paths or report content."""
 
+    def __init__(self, message: str = "", *, code: str | None = None):
+        super().__init__(message)
+        self.code = code  # Orca error code (identifier only), when Orca returned one
+
 
 def resolve_orca(explicit: str | None) -> Path:
     value = explicit or os.environ.get("ORCA_CLI_COMMAND")
@@ -457,7 +461,7 @@ def start(args, *, timeout: float = WORKER_START_TIMEOUT_SECONDS) -> dict:
                    if isinstance(error.get(key), str) and _ID_RE.fullmatch(error[key])}
         _write_record(directory / "start.json", dict(base, state="start_failed", **failure))
         raise DelegateError("Orca did not start the worker" + (f" ({failure['code']})" if "code" in failure else "")
-                            + "; see start.json in the run record (no automatic retry)")
+                            + "; see start.json in the run record (no automatic retry)", code=failure.get("code"))
     record = dict(base, state="started", dispatch_id=dispatch_id, orca_task_id=orca_task_id,
                   run_id=_identifier(result.get("runId")), **_initial_branch_metadata(result))
     _write_record(directory / "start.json", record)
