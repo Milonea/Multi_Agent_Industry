@@ -88,9 +88,10 @@ MAI 메인 세션 하나에서 여러 프로젝트와 전문 에이전트에게 
 
 ## 실행과 결과 수집
 
-- `mai tick`: 의존성이 풀린 업무를 배정하고, 동시 워커 한도·에이전트 한도·같은 프로젝트 순차 실행을 지키며 `delegate start --execute`로 Orca 워커를 시작합니다. 넘치는 업무는 대기열에 남습니다.
-- 실행 중 워커는 Orca `worker-show`(읽기 전용)로 상태를 확인합니다. 성공으로 끝나면 `검토 중`, 실패면 백오프 후 재시도(두 번째 시도부터 대체 런타임)하고, 한도를 넘으면 `실패`입니다.
-- Orca가 `worker_done`으로 메인 세션을 깨우면 보고서 경로를 확인해 결과를 수집합니다. 보고서 경로는 `worker_done` 메시지에만 있어 자동으로 열지 않습니다.
+- `mai tick`: 의존성이 풀린 업무를 배정하고, 동시 워커 한도·에이전트 한도·같은 프로젝트 순차 실행을 지키며 `delegate start --execute`로 Orca 워커를 시작합니다. 넘치는 업무는 대기열에 남습니다. Orca는 워커 시작을 Orca 터미널이나 에이전트 세션 안에서만 받으므로 `mai tick`은 메인 세션(또는 Orca automation 세션)에서 실행합니다. 밖에서 실행하면 업무가 `차단됨`(`no_active_sender_terminal`)이 되고 시도 횟수는 쓰지 않습니다.
+- 개인 설정에서 학생에 `persona_profile`을 지정하면 그 학생의 말투가 워커 지시문과 워커 Hook(`persona:<id>` 토큰)에 함께 적용됩니다. 표현만 바뀌고 역할·권한은 그대로입니다.
+- 의존 업무(예: 교차 검증)는 앞 업무 워커의 브랜치에서 시작합니다(`--base-branch`). 그래서 검증 워커가 아직 push하지 않은 구현 커밋을 볼 수 있습니다.
+- 실행 중 워커는 주기적으로 조회하지 않습니다(Orca의 폴링 금지 원칙). Orca가 `worker_done`으로 워커를 시작한 세션을 깨우면 그 세션이 결과를 수집합니다. 보고서 경로는 `worker_done` 메시지에만 있습니다. 세션을 다시 열었을 때만 `mai tick --reconcile`로 한 번 조회해 상태를 맞춥니다.
 
         ./scripts/mai finish <업무 ID> --report <보고서 경로>
 
@@ -126,20 +127,34 @@ MAI 메인 세션 하나에서 여러 프로젝트와 전문 에이전트에게 
 
 ## 무인 운영 (출근 전)
 
-1. 템플릿을 채워 LaunchAgent로 설치합니다. 설치는 사용자가 직접 실행합니다.
+launchd 프로세스는 Orca 터미널 밖이라 워커를 시작할 수 없습니다(2026-12-01 실제 확인: `no_active_sender_terminal`). 그래서 무인 운영은 두 부분으로 나눕니다.
 
-        mkdir -p ~/Library/Logs/multi-agent-industry
-        sed -e "s#__MAI_CHECKOUT__#$PWD#" -e "s#__PYTHON__#$(command -v python3)#" \
-            -e "s#__ORCA_CLI__#$ORCA_CLI_COMMAND#" -e "s#__HOME__#$HOME#" \
-            deploy/launchd/com.multi-agent-industry.mai.plist.template \
+1. 주기 실행은 Orca automation이 맡습니다. automation은 MAI 체크아웃에서 에이전트 세션을 열고 `/mai` 절차를 실행합니다. 그 세션이 워커를 시작하고 `worker_done`을 받아 결과를 수집합니다. 처음에는 꺼진 상태(`--disabled`)로 만든 뒤 확인하고 켭니다.
+
+        orca repo list --json                      # MAI 저장소 id 확인
+        orca automations create --name "MAI 대기열" --trigger "*/30 * * * *" \
+            --provider claude --repo id:<MAI repoId> --workspace-mode existing \
+            --prompt "/mai 대기열을 처리하고 끝난 업무를 수집해줘" --disabled
+        orca automations list
+        orca automations run --id <automation id>  # 수동 1회 실행으로 확인
+        orca automations edit --id <automation id> --enabled
+
+2. 시스템 잠자기는 LaunchAgent가 막습니다. 템플릿은 `caffeinate -s`만 실행하며, AC 전원이 연결된 동안 시스템 잠자기를 막고 화면은 꺼져도 됩니다. 설치는 사용자가 직접 실행합니다.
+
+        sed -e "s#__HOME__#$HOME#" deploy/launchd/com.multi-agent-industry.mai.plist.template \
             > ~/Library/LaunchAgents/com.multi-agent-industry.mai.plist
+        plutil -lint ~/Library/LaunchAgents/com.multi-agent-industry.mai.plist
         launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.multi-agent-industry.mai.plist
         launchctl print gui/$(id -u)/com.multi-agent-industry.mai | grep state
+        pmset -g assertions | grep -i PreventSystemSleep
 
-2. 화면 꺼짐과 시스템 잠자기를 구분합니다. 템플릿은 `caffeinate -s`로 AC 전원 연결 중 시스템 잠자기만 막고 화면은 꺼져도 됩니다. 확인: `pmset -g assertions | grep -i PreventSystemSleep`. 클램쉘 모드는 외부 디스플레이·전원·입력 장치 조건이 맞아야 깨어 있으므로, 모니터를 끈 상태에서 실제로 tick 로그가 계속 쌓이는지 `tail -f ~/Library/Logs/multi-agent-industry/mai.log`로 확인합니다. `pmset` 전역 설정은 자동으로 바꾸지 않습니다.
+   클램쉘 모드는 외부 디스플레이·전원·입력 장치 조건이 맞아야 깨어 있습니다. 모니터를 끈 상태에서 automation 실행 기록(`orca automations runs --id <id>`)이 계속 쌓이는지 확인합니다. `pmset` 전역 설정은 자동으로 바꾸지 않습니다.
+
 3. 퇴근 후 메인 세션에서 `/mai 오늘 완료된 업무를 보고해줘`로 결과와 승인 대기만 확인합니다.
 
-중지: `launchctl bootout gui/$(id -u)/com.multi-agent-industry.mai`
+중지: `orca automations edit --id <id> --disabled`, `launchctl bootout gui/$(id -u)/com.multi-agent-industry.mai`
+
+`mai run`(반복 tick 루프)은 Orca 터미널 안에서만 워커를 시작할 수 있고 완료 보고를 받지 못합니다. 무인 운영에는 쓰지 않습니다.
 
 ## 장애 복구
 
@@ -148,8 +163,9 @@ MAI 메인 세션 하나에서 여러 프로젝트와 전문 에이전트에게 
 | 워커 시작 실패 | 백오프 후 재시도, 두 번째부터 대체 런타임 | 한도 초과 시 `mai show`로 원인 확인 후 `mai retry` |
 | 시작 결과 불명(타임아웃) | `차단됨`, 자동 재시도 안 함 (중복 워커 방지) | `orca orchestration worker-list` 확인 후 `mai retry` 또는 `mai cancel` |
 | 워커 실패로 종료 | 재시도 정책 적용 | 반복되면 업무 문장 보완 |
-| Orca 재시작·네트워크 단절 | tick이 상태를 바꾸지 않고 다음 tick에서 다시 조회 | 없음 |
-| 메인 세션·macOS 재시작 | SQLite 상태 유지, launchd가 루프 재시작 | 없음 |
+| Orca 터미널 밖에서 시작 | `차단됨`, 시도 횟수 미사용 (`no_active_sender_terminal`) | 메인 세션에서 `mai retry` 후 `mai tick` |
+| Orca 재시작·네트워크 단절 | `--reconcile` 조회가 상태를 바꾸지 않음 | 복구 후 `mai tick --reconcile` |
+| 메인 세션·macOS 재시작 | SQLite 상태 유지 | 메인 세션에서 `mai status` → `mai tick --reconcile` 한 번 |
 | 실행 기록 없는 `실행 중` | `차단됨`으로 표시 | Orca 상태 확인 후 `mai retry` |
 | 의존 업무 실패·취소 | 후속 업무 `차단됨` | 원인 해결 후 `mai retry` |
 | 결과 보고서 거부 | `검토 중` 유지, 정리하지 않음 | 보고서 수정 후 다시 `mai finish` |

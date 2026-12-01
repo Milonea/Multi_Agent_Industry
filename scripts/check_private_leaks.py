@@ -40,7 +40,7 @@ def _denylist() -> list[str]:
 
 
 def term_matches(term: str, text: str) -> bool:
-    """ASCII terms match whole words (``Hare`` must not hit ``share``); others match substrings."""
+    """ASCII terms match whole words (``Lumi`` must not hit ``illuminate``); others match substrings."""
 
     if term.isascii():
         return re.search(r"(?<![A-Za-z0-9])" + re.escape(term) + r"(?![A-Za-z0-9])", text, re.IGNORECASE) is not None

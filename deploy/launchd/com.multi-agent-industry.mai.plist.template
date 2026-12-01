@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  MAI 상시 스케줄러 (사용자 LaunchAgent) 템플릿.
-  __MAI_CHECKOUT__, __PYTHON__, __ORCA_CLI__, __HOME__ 을 실제 값으로 바꾼 뒤
-  ~/Library/LaunchAgents/com.multi-agent-industry.mai.plist 로 복사하세요.
+  MAI 무인 운영용 잠자기 방지 LaunchAgent 템플릿.
+  Orca는 워커 시작을 Orca 터미널 안에서만 받으므로 launchd는 MAI를 직접 실행하지 않습니다.
+  주기 실행은 Orca automation이 맡고, 이 에이전트는 AC 전원 연결 중 시스템 잠자기만 막습니다(화면은 꺼져도 됨).
+  __HOME__ 을 실제 값으로 바꾼 뒤 ~/Library/LaunchAgents/com.multi-agent-industry.mai.plist 로 복사하세요.
   설치·검증 절차: docs/operations.md 의 "무인 운영" 절.
-  caffeinate -s 는 AC 전원에서 시스템 잠자기만 막고 화면은 꺼질 수 있습니다.
 -->
 <plist version="1.0">
 <dict>
@@ -15,23 +15,7 @@
   <array>
     <string>/usr/bin/caffeinate</string>
     <string>-s</string>
-    <string>__PYTHON__</string>
-    <string>-m</string>
-    <string>agent_runtime</string>
-    <string>mai</string>
-    <string>run</string>
-    <string>--interval</string>
-    <string>60</string>
   </array>
-  <key>WorkingDirectory</key>
-  <string>__MAI_CHECKOUT__</string>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>ORCA_CLI_COMMAND</key>
-    <string>__ORCA_CLI__</string>
-    <key>PATH</key>
-    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
-  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -41,8 +25,8 @@
   <key>ProcessType</key>
   <string>Background</string>
   <key>StandardOutPath</key>
-  <string>__HOME__/Library/Logs/multi-agent-industry/mai.log</string>
+  <string>__HOME__/Library/Logs/multi-agent-industry/keepawake.log</string>
   <key>StandardErrorPath</key>
-  <string>__HOME__/Library/Logs/multi-agent-industry/mai.err.log</string>
+  <string>__HOME__/Library/Logs/multi-agent-industry/keepawake.err.log</string>
 </dict>
 </plist>

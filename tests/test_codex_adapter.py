@@ -256,6 +256,45 @@ class CodexAdapterTests(unittest.TestCase):
             self.assertNotIn(private_style, state_files[0].read_text(encoding="utf-8"))
             self.assertNotIn("개인 호칭 규칙을 따릅니다", state_files[0].read_text(encoding="utf-8"))
 
+    def test_persona_token_selects_presentation_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "adapters.codex.route_agent.tempfile.gettempdir", return_value=directory
+        ):
+            personal_path = Path(directory) / "persona-settings.json"
+            profiles = {
+                pid: {"profile_id": pid, "locale": "ko-KR", "style": style, "tone_tags": ["concise"]}
+                for pid, style in (("role-style", "role assigned style"), ("named-style", "named student style"))
+            }
+            personal_path.write_text(
+                json.dumps({"schema_version": "1.0", "scope": "personal", "profiles": profiles,
+                            "default_profile_id": None,
+                            "assignments": {"agents": {"implementer": "role-style"}, "roles": {}}}),
+                encoding="utf-8",
+            )
+            if os.name == "posix":
+                personal_path.chmod(0o600)
+
+            def run(prompt: str, session: str) -> str:
+                with patch.dict(os.environ, {"MULTI_AGENT_INDUSTRY_PERSONA_SETTINGS": str(personal_path)}):
+                    return handle({"hook_event_name": "UserPromptSubmit", "session_id": session,
+                                   "cwd": str(ROOT), "prompt": prompt})["hookSpecificOutput"]["additionalContext"]
+
+            named = run("Route: @agent:implementer persona:named-style do it", "synthetic-persona-token")
+            self.assertIn("named student style", named)
+            self.assertNotIn("role assigned style", named)
+            self.assertIn("active_agent_id=implementer", named)  # route and permissions unchanged
+            self.assertNotIn("Routing warning", named)
+
+            for prompt, warning in (("@agent:implementer persona:missing-style", "profile is not configured"),
+                                    ("@agent:implementer persona:a-style persona:b-style", "multiple distinct values"),
+                                    ("@agent:implementer persona:BAD!", "not a valid identifier")):
+                context = run(prompt, "synthetic-persona-bad")
+                self.assertIn("role assigned style", context)
+                self.assertIn(warning, context)
+                # Presentation warnings never degrade a write-capable route.
+                self.assertIn("active_agent_id=implementer", context)
+                self.assertNotIn("Routing warning", context)
+
     def test_invalid_personal_settings_fail_closed_without_echoing_contents(self) -> None:
         with tempfile.TemporaryDirectory() as directory, patch(
             "adapters.codex.route_agent.tempfile.gettempdir", return_value=directory

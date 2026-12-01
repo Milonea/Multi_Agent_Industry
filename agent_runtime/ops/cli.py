@@ -151,7 +151,7 @@ def cmd_report(ctx: Context, args) -> int:
 
 
 def cmd_tick(ctx: Context, args) -> int:
-    summary = ctx.scheduler.tick()
+    summary = ctx.scheduler.tick(reconcile=getattr(args, "reconcile", False))
     _emit(args, json.dumps(summary, ensure_ascii=False, indent=2), summary)
     return 0
 
@@ -382,7 +382,10 @@ def add_parser(commands) -> None:
     report.add_argument("--date", help="YYYY-MM-DD (기본: 오늘)")
     report.add_argument("--save", action="store_true", help="개인 ops 디렉터리에 Markdown 저장")
     report.set_defaults(handler=cmd_report)
-    sub.add_parser("tick", help="스케줄러 1회 실행").set_defaults(handler=cmd_tick)
+    tick = sub.add_parser("tick", help="스케줄러 1회 실행 (Orca 세션 안에서)")
+    tick.add_argument("--reconcile", action="store_true",
+                      help="실행 중 워커를 worker-show로 한 번 조회해 상태를 맞춤 (세션 재개용, 반복 금지)")
+    tick.set_defaults(handler=cmd_tick)
     run = sub.add_parser("run", help="상시 실행 루프 (launchd용)")
     run.add_argument("--interval", type=int, default=60)
     run.add_argument("--max-ticks", type=int, default=0)

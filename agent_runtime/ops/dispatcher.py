@@ -97,6 +97,13 @@ def _matching_roles(clause: str, config: OpsConfig) -> list[str]:
     return roles
 
 
+def _skill_score(agent: OpsAgent, lowered: str) -> int:
+    """Count skills present in the clause; a multi-word skill matches when every word appears
+    (``기능 구현`` matches ``기능을 구현하고``)."""
+
+    return sum(1 for skill in agent.skills if all(word in lowered for word in skill.lower().split()))
+
+
 def _agent_for_role(role: str, clause: str, config: OpsConfig, project: str | None) -> OpsAgent | None:
     lowered = clause.lower()
     candidates = [a for a in config.enabled_agents() if a.role == role and a.can_access(project) and not a.main_session]
@@ -104,7 +111,7 @@ def _agent_for_role(role: str, clause: str, config: OpsConfig, project: str | No
         candidates = [a for a in config.enabled_agents() if a.role == role and a.can_access(project)]
     if not candidates:
         return None
-    candidates.sort(key=lambda a: -sum(1 for s in a.skills if s.lower() in lowered))
+    candidates.sort(key=lambda a: -_skill_score(a, lowered))
     return candidates[0]
 
 
@@ -114,7 +121,7 @@ def _agent_by_skill(clause: str, config: OpsConfig, project: str | None) -> OpsA
     for agent in config.enabled_agents():
         if agent.main_session or not agent.can_access(project):
             continue
-        score = sum(1 for s in agent.skills if s.lower() in lowered)
+        score = _skill_score(agent, lowered)
         if score > best_score:
             best, best_score = agent, score
     return best

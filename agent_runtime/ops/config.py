@@ -128,6 +128,14 @@ def _runtime(value: Any, label: str) -> str | None:
     return value
 
 
+def _profile_id(value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9._-]{1,63}", value):
+        raise OpsConfigError("persona_profile must be a persona profile id")
+    return value
+
+
 def default_config_path() -> Path:
     from ..private_files import configured_private_path
     return configured_private_path("MULTI_AGENT_INDUSTRY_OPS_CONFIG", "ops-config.json",
@@ -193,7 +201,7 @@ def parse_config(raw: Any, registry, *, source: str = "file") -> OpsConfig:
             display_name=spec.get("display_name") or agent_id,
             aliases=_str_tuple(spec.get("aliases"), "aliases"),
             skills=_str_tuple(spec.get("skills"), "skills"),
-            persona_profile=spec.get("persona_profile"),
+            persona_profile=_profile_id(spec.get("persona_profile")),
             default_runtime=_runtime(spec.get("default_runtime"), "default_runtime"),
             fallback_runtime=_runtime(spec.get("fallback_runtime"), "fallback_runtime"),
             projects=_str_tuple(spec.get("projects"), "projects") or ("*",),

@@ -18,6 +18,13 @@ from .store import Store, StoreError, now_iso
 from .tasks import (ASSIGNED, BLOCKED, COMPLETED, FAILED, PENDING, REVIEWING, RUNNING, TaskQueue)
 
 
+# Orca start refusals that retrying from the same place cannot fix (verified on Orca 1.4.284).
+START_BLOCKING_CODES = {
+    "no_active_sender_terminal": "Orca 터미널 밖에서는 워커를 시작할 수 없음: 메인 세션이나 Orca automation 세션에서 "
+                                 "`mai tick`을 실행해야 함",
+}
+
+
 class Executor:
     name = "abstract"
 
@@ -29,6 +36,10 @@ class Executor:
 
     def finish(self, task: dict, report_path: str) -> dict:
         raise NotImplementedError
+
+    def branch_of(self, task: dict) -> str | None:
+        """Branch the task's worker committed on, when the run record knows it."""
+        return None
 
 
 class OrcaExecutor(Executor):
@@ -49,17 +60,33 @@ class OrcaExecutor(Executor):
         delegate_task_id = f"{task['id']}-a{attempt}"
         args = argparse.Namespace(project=task["project"], role=task["role"], objective_file=str(objective_file),
                                   task_id=delegate_task_id, agent=None, runtime_agent=runtime,
+                                  persona_profile=task.get("persona_profile"), base_branch=task.get("base_branch"),
                                   orca_repo_id=orca_repo_id, orca=self.orca, execute=True, output_dir=None)
         try:
             output = start(args)
         except DelegateError as exc:
             message = str(exc)
-            return {"ok": False, "reason": message, "unknown": "unknown" in message,
+            code = getattr(exc, "code", None)
+            if code in START_BLOCKING_CODES:
+                return {"ok": False, "blocked": True, "code": code, "reason": START_BLOCKING_CODES[code],
+                        "delegate_task_id": delegate_task_id}
+            return {"ok": False, "reason": message, "unknown": "unknown" in message, "code": code,
                     "delegate_task_id": delegate_task_id}
         except ValueError as exc:  # plan refusals (project rules, overlay) are not retryable
             return {"ok": False, "reason": str(exc), "unknown": False, "fatal": True,
                     "delegate_task_id": delegate_task_id}
         return {"ok": True, "dispatch_id": output.get("dispatch_id"), "delegate_task_id": delegate_task_id}
+
+    def branch_of(self, task):
+        from ..orca_delegate import DelegateError, _read_record, _task_directory
+        if not task.get("delegate_task_id"):
+            return None
+        try:
+            record = _read_record(_task_directory(task["delegate_task_id"]) / "start.json", "start record")
+        except (DelegateError, OSError):
+            return None
+        branch = record.get("initial_branch") if isinstance(record, dict) else None
+        return branch if isinstance(branch, str) and branch else None
 
     def poll(self, task):
         from ..orca_delegate import DelegateError, status
@@ -127,10 +154,19 @@ class Scheduler:
         return "\n\n".join(parts)
 
     # -- main loop -------------------------------------------------------
-    def tick(self) -> dict:
+    def tick(self, reconcile: bool = False) -> dict:
+        """Promote and start queued work.
+
+        Running workers are not queried by default: Orca reports completion with
+        worker_done to the session that started them, and the main session records it
+        with ``mai finish``. ``reconcile=True`` performs one explicit read-only
+        ``worker-show`` pass (for example when a session resumes); it is never looped.
+        """
+
         summary = {"at": now_iso(), "started": [], "settled": [], "retried": [], "blocked": [], "queued": [],
-                   "failed": [], "orca_unavailable": False}
-        self._poll_running(summary)
+                   "failed": [], "orca_unavailable": False, "reconciled": reconcile}
+        if reconcile:
+            self._poll_running(summary)
         self._promote_pending(summary)
         self._start_assigned(summary)
         self.store.event(None, "tick", {k: v for k, v in summary.items() if v and k != "at"})
@@ -188,11 +224,18 @@ class Scheduler:
             delegate_task_id = f"{task['id']}-a{attempt}"
             self.queue.transition(task["id"], RUNNING, attempts=attempt, runtime=runtime,
                                   delegate_task_id=delegate_task_id, next_attempt_at=None)
-            result = self.executor.start(self.queue.get(task["id"]), self._objective(task), attempt, runtime, repo_id)
+            started = dict(self.queue.get(task["id"]), persona_profile=agent.persona_profile if agent else None,
+                           base_branch=self._dependency_branch(task))
+            result = self.executor.start(started, self._objective(task), attempt, runtime, repo_id)
             if result.get("ok"):
                 self.queue.update(task["id"], dispatch_id=result.get("dispatch_id"),
                                   delegate_task_id=result.get("delegate_task_id", delegate_task_id))
                 summary["started"].append(task["id"])
+            elif result.get("blocked"):
+                # Environment refusal: undo the attempt so a later start from the right place is attempt 1 again.
+                self.queue.transition(task["id"], BLOCKED, attempts=task["attempts"], delegate_task_id=None,
+                                      failure_reason=result["reason"])
+                summary["blocked"].append(task["id"])
             elif result.get("unknown"):
                 self.queue.transition(task["id"], BLOCKED, failure_reason="시작 결과 불명: " + result["reason"])
                 summary["blocked"].append(task["id"])
@@ -203,6 +246,15 @@ class Scheduler:
                 updated = self.queue.schedule_retry(task["id"], result.get("reason", "start failed"),
                                                     self.config.limits["backoff_seconds"])
                 (summary["failed"] if updated["status"] == FAILED else summary["retried"]).append(task["id"])
+
+    def _dependency_branch(self, task: dict) -> str | None:
+        """Start a dependent task (e.g. cross-validation) from its last same-project predecessor's branch."""
+
+        for dep_id in reversed(task.get("depends_on") or []):
+            dep = self.queue.get(dep_id)
+            if dep and dep["project"] == task["project"] and dep["execution"] == "orca":
+                return self.executor.branch_of(dep)
+        return None
 
     # -- completion ------------------------------------------------------
     def finish(self, task_id: str, report_path: str) -> dict:

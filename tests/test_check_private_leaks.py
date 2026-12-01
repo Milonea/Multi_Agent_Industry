@@ -10,8 +10,8 @@ SPEC.loader.exec_module(leaks)
 
 class TermMatchTests(unittest.TestCase):
     def test_ascii_term_matches_whole_word_only(self):
-        self.assertFalse(leaks.term_matches("Hare", "files are shared between workers"))
-        self.assertTrue(leaks.term_matches("Hare", "ask hare to update"))
+        self.assertFalse(leaks.term_matches("Lumi", "workers illuminate the issue"))
+        self.assertTrue(leaks.term_matches("Lumi", "ask lumi to update"))
         self.assertTrue(leaks.term_matches("sample-app", "project: sample-app."))
         self.assertFalse(leaks.term_matches("sample-app", "sample-apps"))
 

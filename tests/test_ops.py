@@ -31,7 +31,7 @@ CONFIG = {
     "agents": {
         "sample-lead": {"display_name": "리드", "role": "coordinator", "main_session": True},
         "sample-dev": {"display_name": "데브", "aliases": ["Dev"], "role": "implementer", "skills": ["트래커"],
-                       "default_runtime": "claude"},
+                       "default_runtime": "claude", "persona_profile": "sample-dev-style"},
         "sample-qa": {"display_name": "큐에이", "role": "validator", "skills": ["테스트"], "default_runtime": "codex"},
         "sample-writer": {"display_name": "라이터", "role": "documentation_specialist", "skills": ["문서"]},
         "sample-finance": {"display_name": "회계", "role": "researcher", "skills": ["가계부", "예산"],
@@ -53,11 +53,15 @@ class FakeExecutor(Executor):
 
     def start(self, task, objective, attempt, runtime, orca_repo_id):
         self.started.append({"task": task["id"], "project": task["project"], "runtime": runtime,
+                             "persona_profile": task.get("persona_profile"), "base_branch": task.get("base_branch"),
                              "attempt": attempt, "repo": orca_repo_id, "objective": objective})
         if self.start_results:
             return self.start_results.pop(0)
         return {"ok": True, "dispatch_id": "ctx_" + task["id"].replace("-", "_"),
                 "delegate_task_id": f"{task['id']}-a{attempt}"}
+
+    def branch_of(self, task):
+        return "work/" + task["delegate_task_id"]
 
     def poll(self, task):
         outcome = self.outcomes.get(task["id"])
@@ -123,6 +127,15 @@ class DispatcherTests(OpsTestCase):
         self.assertEqual(spec.agent_id, "sample-finance")
         self.assertEqual(spec.execution, "main")  # no project → main session
 
+    def test_multi_word_skill_matches_inflected_clause(self):
+        config = parse_config(dict(json.loads(json.dumps(CONFIG)), agents={
+            "sample-video": {"display_name": "비디오", "role": "implementer", "skills": ["영상"]},
+            "sample-builder": {"display_name": "빌더", "role": "implementer", "skills": ["기능 구현"]},
+            "sample-qa": {"display_name": "큐에이", "role": "validator", "skills": ["검증"]}}, main_agents=[]),
+            self.registry)
+        plan = plan_request("트래커 앱 기능을 구현하고 교차 검증해줘", config, orca_projects=ORCA_PROJECTS)
+        self.assertEqual([t.agent_id for t in plan.tasks], ["sample-builder", "sample-qa"])
+
     def test_queries(self):
         self.assertEqual(classify_query("지금 학생들이 무슨 일을 하고 있는지 알려줘"), "status")
         self.assertEqual(classify_query("오늘 완료된 업무를 보고해줘"), "daily_report")
@@ -157,9 +170,10 @@ class SchedulerScenarioTests(OpsTestCase):
         summary = self.scheduler.tick()
         self.assertEqual(summary["started"], [task["id"]])
         self.assertEqual(self.executor.started[0]["repo"], "repo1")
+        self.assertEqual(self.executor.started[0]["persona_profile"], "sample-dev-style")
         self.assertEqual(self.queue.get(task["id"])["status"], "running")
         self.executor.outcomes[task["id"]] = "succeeded"
-        self.scheduler.tick()
+        self.scheduler.tick(reconcile=True)
         self.assertEqual(self.queue.get(task["id"])["status"], "reviewing")
         done = self.scheduler.finish(task["id"], self.report("ok"))
         self.assertEqual(done["status"], "completed")
@@ -169,7 +183,7 @@ class SchedulerScenarioTests(OpsTestCase):
         _, (task,) = self.enqueue("데브에게 트래커 앱을 업데이트하라고 해줘")
         self.scheduler.tick()
         self.executor.outcomes[task["id"]] = "succeeded"
-        self.scheduler.tick()
+        self.scheduler.tick(reconcile=True)
         self.assertEqual(self.scheduler.finish(task["id"], self.report("bad"))["status"], "reviewing")
 
     def test_b_parallel_two_projects(self):
@@ -189,6 +203,9 @@ class SchedulerScenarioTests(OpsTestCase):
         self.assertEqual(summary["started"], [verify["id"]])
         runtimes = [s["runtime"] for s in self.executor.started]
         self.assertEqual(runtimes, ["claude", "codex"])
+        # the verifier starts from the implementer's branch, not from the default branch
+        self.assertIsNone(self.executor.started[0]["base_branch"])
+        self.assertEqual(self.executor.started[1]["base_branch"], f"work/{impl['id']}-a1")
 
     def test_dependency_failure_blocks(self):
         _, (impl, verify) = self.enqueue("트래커 앱 기능을 구현하고 교차 검증해줘")
@@ -220,15 +237,39 @@ class SchedulerScenarioTests(OpsTestCase):
         _, (task,) = self.enqueue("데브에게 트래커 앱을 업데이트하라고 해줘")
         self.scheduler.tick()
         self.executor.outcomes[task["id"]] = "failed"
-        summary = self.scheduler.tick()
+        summary = self.scheduler.tick(reconcile=True)
         self.assertIn(task["id"], summary["retried"] + summary["started"])
         self.assertEqual(self.queue.get(task["id"])["attempts"], 2)
+
+    def test_default_tick_does_not_query_running_workers(self):
+        _, (task,) = self.enqueue("데브에게 트래커 앱을 업데이트하라고 해줘")
+        self.scheduler.tick()
+        self.executor.outcomes[task["id"]] = "succeeded"
+        polled = []
+        original = self.executor.poll
+        self.executor.poll = lambda t: polled.append(t["id"]) or original(t)
+        self.assertEqual(self.scheduler.tick()["settled"], [])
+        self.assertEqual(polled, [])
+        self.assertEqual(self.queue.get(task["id"])["status"], "running")
+        self.assertEqual(self.scheduler.tick(reconcile=True)["settled"], [task["id"]])
+        self.assertEqual(polled, [task["id"]])
+
+    def test_e_start_outside_orca_session_blocks_without_using_attempt(self):
+        _, (task,) = self.enqueue("데브에게 트래커 앱을 업데이트하라고 해줘")
+        self.executor.start_results = [{"ok": False, "blocked": True, "code": "no_active_sender_terminal",
+                                        "reason": "Orca 터미널 밖"}]
+        summary = self.scheduler.tick()
+        blocked = self.queue.get(task["id"])
+        self.assertEqual(summary["blocked"], [task["id"]])
+        self.assertEqual((blocked["status"], blocked["attempts"], blocked["delegate_task_id"]), ("blocked", 0, None))
+        self.scheduler.tick()
+        self.assertEqual(len(self.executor.started), 1)  # no automatic retry from the wrong place
 
     def test_e_crash_without_start_record_is_blocked(self):
         _, (task,) = self.enqueue("데브에게 트래커 앱을 업데이트하라고 해줘")
         self.queue.transition(task["id"], "assigned")
         self.queue.transition(task["id"], "running")
-        self.scheduler.tick()
+        self.scheduler.tick(reconcile=True)
         self.assertEqual(self.queue.get(task["id"])["status"], "blocked")
 
     def test_f_state_survives_restart(self):
@@ -287,7 +328,7 @@ class SchedulerScenarioTests(OpsTestCase):
         self.enqueue("데브에게 트래커 앱 유료 플랜을 결제하라고 해줘")
         self.scheduler.tick()
         self.executor.outcomes[task["id"]] = "succeeded"
-        self.scheduler.tick()
+        self.scheduler.tick(reconcile=True)
         self.scheduler.finish(task["id"], self.report("ok"))
         self.queue.add_artifacts(task["id"], [{"kind": "pr", "ref": "#1"}])
         failed = self.queue.create(title="실패 업무", objective="x", agent_id="sample-qa")
@@ -360,6 +401,19 @@ class OrcaExecutorWiringTests(unittest.TestCase):
             self.assertTrue(captured["execute"])
             self.assertEqual(Path(captured["objective_file"]).read_text(encoding="utf-8"), "do it")
 
+    def test_start_outside_orca_session_is_blocking(self):
+        from agent_runtime.orca_delegate import DelegateError
+
+        def refused(args):
+            raise DelegateError("Orca did not start the worker (no_active_sender_terminal)",
+                                code="no_active_sender_terminal")
+
+        with tempfile.TemporaryDirectory() as tmp, patch("agent_runtime.orca_delegate.start", refused):
+            result = OrcaExecutor(Path(tmp)).start({"id": "20260101-x-1", "project": "p", "role": "r"},
+                                                   "o", 1, "claude", None)
+        self.assertTrue(result["blocked"])
+        self.assertEqual(result["code"], "no_active_sender_terminal")
+
     def test_unknown_start_is_flagged(self):
         from agent_runtime.orca_delegate import DelegateError
 
@@ -410,9 +464,9 @@ class OrcaExecutorFakeOrcaTests(DelegateTestBase):
         argv = self.calls("orchestration-worker-start")[0]
         self.assertEqual(argv[argv.index("--repo") + 1], "id:sample-repo")
         self.assertEqual(argv[argv.index("--agent") + 1], "codex")
-        self.assertEqual(scheduler.tick()["settled"], [])  # still running
+        self.assertEqual(scheduler.tick(reconcile=True)["settled"], [])  # still running
         self.respond(settled_record())
-        self.assertEqual(scheduler.tick()["settled"], [task["id"]])
+        self.assertEqual(scheduler.tick(reconcile=True)["settled"], [task["id"]])
         request = json.loads((self.root / "private" / "runs" / f"{task['id']}-a1" / "delegation-request.json")
                              .read_text(encoding="utf-8"))
         self.request = request

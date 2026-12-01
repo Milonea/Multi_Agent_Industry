@@ -99,7 +99,10 @@ def plan(args):
     if agent.role != args.role:
         raise ValueError('explicit agent does not match requested role')
     layers = load_persona_layers(registry, global_path=ROOT / '.agents/persona-settings.json', repo_root=ROOT, project_overlay=overlay)
-    selected = layers.resolve(agent, project_id=args.project)
+    # An operations agent (for example a named student) may pin its own profile; it
+    # changes presentation only, never the registered role or permissions.
+    persona_profile = getattr(args, 'persona_profile', None)
+    selected = layers.profile(persona_profile) if persona_profile else layers.resolve(agent, project_id=args.project)
     # Only the public style fields enter the spec; identity/source metadata stays private.
     profile = selected.profile if selected else agent.persona
     style = {k: profile[k] for k in ('profile_id', 'locale', 'style', 'tone_tags')} if profile else None
@@ -120,23 +123,34 @@ def plan(args):
     # One header line of routing tokens only. A "Project:" or "Agent:" label would itself
     # be read as an empty selection token, which degrades write-capable routes to the
     # read-only coordinator in the worker's hook.
-    spec = '\n\n'.join(filter(None, ['Route: project:' + args.project + ' @agent:' + agent.agent_id, 'Objective\n' + objective,
+    # persona:<id> is a presentation-only token the worker's route hook honours.
+    route = 'Route: project:' + args.project + ' @agent:' + agent.agent_id + (' persona:' + persona_profile if persona_profile else '')
+    spec = '\n\n'.join(filter(None, [route, 'Objective\n' + objective,
         'Scope\n' + json.dumps(request['scope']), 'Constraints\n' + '\n'.join(request['constraints']),
         'Prohibited effects\n' + '\n'.join(PROHIBITIONS), 'Validation commands (argv JSON)\n' + '\n'.join(request['required_validation']),
         'Deliverables\n' + '\n'.join(request['deliverables']), 'Stop conditions\n' + '\n'.join(request['stop_conditions']),
         'Manual gates (never clear these yourself)\n' + ('\n'.join(project.manual_gates) or 'None declared.'),
         presentation_context(agent, style), presentation_policy_context(layers.presentation_policy()),
         _report_section(request),
+        ('Starting point\nThis worktree starts from the branch of the task this one depends on. Its commits since the default branch are the work to review or build on.'
+         if getattr(args, 'base_branch', None) else ''),
         'Placement: this machine (local), the coordinator selected this local project.']))
     # Reject private location metadata accidentally embedded in free text or style.
     private_values = [project.path, project.repository, *project.worktree_roots]
     if any(value and value in spec for value in private_values):
         raise ValueError('plan text contains private project location metadata')
     argv = ['orca', 'orchestration', 'worker-start', '--environment', 'local', '--spec-file', 'task-spec.txt', '--agent', runtime_agent]
+    base_branch = getattr(args, 'base_branch', None)
+    if base_branch is not None and (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,199}', base_branch)
+                                    or '..' in base_branch or base_branch.endswith(('/', '.lock'))):
+        raise ValueError('base branch is not a safe git ref name')
     if project.runtime.workspace == 'existing':
         argv += ['--worktree', '<existing-worktree-selector>']
     else:
         argv += ['--worktree', 'new-top-level', '--repo', 'id:' + (args.orca_repo_id or '<repoId>'), '--name', args.task_id.lower()]
+        if base_branch:
+            # A dependent task (for example cross-validation) starts from its predecessor's branch.
+            argv += ['--base-branch', base_branch]
     output = {'request': request, 'spec': spec, 'argv': argv}
     if args.output_dir:
         directory = Path(args.output_dir).absolute()
