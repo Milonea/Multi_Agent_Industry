@@ -75,6 +75,21 @@ Orca Worker 위임은 두 명령으로 끝납니다.
 
 보고서는 MAI의 delegation-result 계약을 따라야 하고 실제 상태, 동일한 식별자·범위, 검증과 작업 근거를 포함해야 합니다. Dispatch 추적 ID만으로는 완료를 수락하지 않습니다. 사용 순서와 안전 경계는 [Orca 계획 및 수집](docs/runtime-adapters.md#orca-계획-및-수집)을 확인하세요.
 
+## 운영 계층: 단일 메인 세션
+
+`python -m agent_runtime mai`(또는 `./scripts/mai`)는 MAI 메인 세션 하나로 여러 프로젝트와 에이전트를 운영하는 명령입니다. 워커 실행·작업 공간은 Orca와 위 `delegate` 흐름에 맡기고, MAI는 다음을 담당합니다.
+
+- 재시작에도 유지되는 업무 대기열(대기·계획·배정·실행·차단·승인 대기·검토·완료·실패·취소, 우선순위, 의존성, 재시도·백오프, 체크포인트)
+- 자연어 지시를 담당 에이전트·프로젝트·런타임으로 바꾸는 결정적 디스패처와 구현→교차 검증 분해
+- 동시 워커 한도(기본 2), 에이전트별 한도, 같은 프로젝트 순차 실행
+- 고위험 작업만 막는 승인 대기열, 계층형 기억, 현황·일일 보고, launchd 상시 실행 템플릿
+
+    ./scripts/mai ask "개발자에게 샘플 프로젝트 버그를 고치라고 해줘" --tick
+    ./scripts/mai status
+    ./scripts/mai report
+
+에이전트 이름·별칭·스킬과 프로젝트 별칭은 저장소 밖 `ops-config.json`에 둡니다([예제](.agents/ops-config.example.json)). Claude Code에서는 `/mai <지시>`로 메인 세션 절차를 사용합니다. 사용 방법은 [운영 계층 사용 안내](docs/operations.md)에 있습니다.
+
 ## 업무 위임과 검증
 
 업무 계약은 .agents/contracts와 portfolio_control_plane/contracts/schemas에 정의되어 있습니다. 작업에는 목표, 범위, 제외 범위, 입력·산출물, 실행 권한, 검증 조건, 중단 조건, 결과, 근거, 위험 및 후속 작업을 연결합니다.
@@ -117,6 +132,7 @@ Orca Worker 위임은 두 명령으로 끝납니다.
 ## 문서와 참여
 
 - [빠른 시작](docs/getting-started.md)
+- [운영 계층 사용 안내](docs/operations.md)
 - [Agent 설정](docs/agent-configuration.md)
 - [Runtime Adapter](docs/runtime-adapters.md)
 - [보안 모델](docs/security-model.md)

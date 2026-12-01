@@ -2,7 +2,10 @@
 
 ## 미출시
 
-변경 사항이 생기면 여기에 기록합니다.
+- 단일 메인 세션 운영 계층 `python -m agent_runtime mai`를 추가했습니다. SQLite 기반 업무 대기열(10개 상태, 우선순위, 의존성, 재시도·백오프, 체크포인트, 중복 접수 방지), 결정적 자연어 디스패처(이름·별칭·스킬·프로젝트 별칭, 구현→교차 검증 분해), 동시 워커·에이전트·프로젝트 한도를 지키는 스케줄러, 고위험 범주 승인 대기열, user·org·agent·project·task 계층형 기억, 현황·일일 보고를 제공합니다. 워커 실행은 기존 `delegate start/status/finish`를 그대로 사용합니다.
+- 에이전트·프로젝트 운영 설정을 저장소 밖 `ops-config.json`으로 분리하고 합성 예제(`.agents/ops-config.example.json`)를 추가했습니다.
+- Claude Code 메인 세션 명령(`.claude/commands/mai.md`), `scripts/mai`, launchd 템플릿, 커밋 전 개인 데이터 검사(`scripts/check_private_leaks.py`)와 한국어 사용 안내(`docs/operations.md`)를 추가했습니다.
+- 운영 계층 테스트는 가짜 Executor 기반 Mock 테스트이며, 실제 Orca 워커 연동은 아직 수동 검증 대상입니다.
 
 ## 0.6.1 — 2026-11-30
 

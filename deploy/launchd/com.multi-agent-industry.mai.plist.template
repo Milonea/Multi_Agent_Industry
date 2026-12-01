@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  MAI 상시 스케줄러 (사용자 LaunchAgent) 템플릿.
+  __MAI_CHECKOUT__, __PYTHON__, __ORCA_CLI__, __HOME__ 을 실제 값으로 바꾼 뒤
+  ~/Library/LaunchAgents/com.multi-agent-industry.mai.plist 로 복사하세요.
+  설치·검증 절차: docs/operations.md 의 "무인 운영" 절.
+  caffeinate -s 는 AC 전원에서 시스템 잠자기만 막고 화면은 꺼질 수 있습니다.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.multi-agent-industry.mai</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/caffeinate</string>
+    <string>-s</string>
+    <string>__PYTHON__</string>
+    <string>-m</string>
+    <string>agent_runtime</string>
+    <string>mai</string>
+    <string>run</string>
+    <string>--interval</string>
+    <string>60</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__MAI_CHECKOUT__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>ORCA_CLI_COMMAND</key>
+    <string>__ORCA_CLI__</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/multi-agent-industry/mai.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/multi-agent-industry/mai.err.log</string>
+</dict>
+</plist>

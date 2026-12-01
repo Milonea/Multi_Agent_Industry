@@ -49,6 +49,8 @@ REQUIRED_FILES = (
     "docs/runtime-adapters.md",
     "docs/security-model.md",
     "docs/migration-report.md",
+    "docs/operations.md",
+    ".agents/ops-config.example.json",
     ".agents/persona-settings.json",
     ".agents/persona-settings.personal.example.json",
     ".agents/schemas/persona-settings.schema.json",
