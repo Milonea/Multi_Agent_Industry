@@ -13,9 +13,14 @@ from .contracts import validate_run_result
 
 
 _SECRET_PATTERNS = (
-    # Lowercase credential prefix, long body, and standalone text only.
-    # Typed dispatch references are identifiers, even when their id resembles a key.
-    re.compile(r"(?<![\w/.-])(?<!orca:dispatch:)sk-(?:proj-|svcacct-)?[A-Za-z0-9]{24,}\b(?![-_])"),
+    # Lowercase credential prefix, long body, and standalone text only. No prefix is
+    # exempt: receipt-verified identifiers are appended by callers after masking.
+    re.compile(r"(?<![\w/.-])sk-(?:proj-|svcacct-)?[A-Za-z0-9]{24,}\b(?![-_])"),
+    # Quoted personal paths may contain spaces: mask through the closing quote.
+    re.compile(r"(?<=\")/(?:Users|home)/[^\"\n]*(?=\")"),
+    re.compile(r"(?<=')/(?:Users|home)/[^'\n]*(?=')"),
+    re.compile(r"(?i)(?<=\")[A-Z]:\\Users\\[^\"\n]*(?=\")"),
+    re.compile(r"(?i)(?<=')[A-Z]:\\Users\\[^'\n]*(?=')"),
     re.compile(r"(?<![^\s\"'=(\[])/(?:Users|home)/[^\s/]+(?:/[^\s\"<>]*)?"),
     re.compile(r"(?i)(?<![^\s\"'=(\[])[A-Z]:\\Users\\[^\s\\]+(?:\\[^\s\"<>]*)?"),
     re.compile(r"(?i)\b(?:xox[baprs]-|gh[pousr]_)[A-Za-z0-9_-]+"),

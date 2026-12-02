@@ -127,13 +127,15 @@ class DelegateFinishTests(DelegateTestBase):
             "/Users/example-person/private/check.txt",
             "/home/example-person/private/check.txt",
             r"C:\Users\example-person\private\check.txt",
+            '"/Users/example-person/My Projects/check.txt"',
+            "'/home/example-person/Shared Dir/check list.txt'",
+            "orca:dispatch:sk-" + "Forged0123456789" * 2,
         )
         dispatch_id = "sk-" + "Dispatch0123456789" * 2
         record = settled_record()
         record["dispatch"]["id"] = dispatch_id
         self.respond(record)
-        public_values = ("SK-42", "docs/sk-guide.md", "https://example.org/home/guide",
-                         "orca:dispatch:" + dispatch_id)
+        public_values = ("SK-42", "docs/sk-guide.md", "https://example.org/home/guide")
         text = "Synthetic check passed: " + " | ".join(private_values + public_values)
         report = self.report(summary=text, evidence=[text])
         original = Path(report).read_bytes()
@@ -149,7 +151,14 @@ class DelegateFinishTests(DelegateTestBase):
         self.assertTrue(output["valid_report"])
         self.assertEqual(output["result"]["status"], "completed")
         self.assertIn("Synthetic check passed", output["result"]["summary"])
-        self.assertIn("orca:dispatch:" + dispatch_id, output["result"]["evidence"])
+        # Only the receipt-verified reference keeps the token-shaped dispatch id.
+        self.assertEqual(output["result"]["evidence"][-1], "orca:dispatch:" + dispatch_id)
+        self.assertEqual(output["result"]["summary"].count(dispatch_id), 0)
+        for leaked in ("Forged0123456789", "My Projects", "Shared Dir", "check list"):
+            self.assertNotIn(leaked, result.stdout + result.stderr)
+        self.assertIn('"[REDACTED]"', output["result"]["summary"])
+        self.assertIn("'[REDACTED]'", output["result"]["summary"])
+        self.assertIn("orca:dispatch:[REDACTED]", output["result"]["summary"])
         for value in public_values:
             self.assertIn(value, output["result"]["summary"])
             self.assertIn(value, output["result"]["evidence"][0])
