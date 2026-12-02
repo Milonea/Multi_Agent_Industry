@@ -105,6 +105,17 @@ class PortfolioContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             report.render("Custom Integration")
 
+    def test_evidence_report_masks_shared_tokens_and_personal_paths(self) -> None:
+        envelope = run_envelope()
+        values = ("sk-syntheticOnly123", "ghp_syntheticOnly123",
+                  "/Users/synthetic-person/private.txt", "/home/synthetic-person/private.txt",
+                  r"C:\Users\synthetic-person\private.txt")
+        envelope["result"]["rollback"] = " | ".join(values)
+        report = EvidenceReport.from_envelope(envelope, agent="synthetic-agent")
+        self.assertEqual(report.rollback, " | ".join(["[REDACTED]"] * len(values)))
+        for value in values:
+            self.assertNotIn(value, json.dumps(report.to_dict()))
+
     def test_all_schema_files_are_valid_json(self) -> None:
         schemas = list((ROOT / ".agents").rglob("*.schema.json"))
         schemas += list((ROOT / "agents").rglob("*.schema.json"))

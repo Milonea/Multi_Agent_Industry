@@ -6,6 +6,7 @@ from pathlib import Path
 
 from agent_runtime.delegation_contract import REPORT_PLACEHOLDER, validate
 from agent_runtime.handoff import accept_handoff_result
+from portfolio_control_plane.evidence import redact_text
 
 
 def read_json(path):
@@ -62,6 +63,9 @@ def map_result(request, receipt, registry, report=None):
         'runtime_executed': receipt.get('runtime_executed') is True,
         'summary': result['summary'], 'evidence': work_evidence,
     })
+    # Apply the EvidenceReport sharing policy after validating the original evidence.
+    result['summary'] = redact_text(result['summary'])
+    result['evidence'] = [redact_text(item) for item in result['evidence']]
     return {'result': result, 'runtime_executed': receipt.get('runtime_executed') is True,
             'accepted': handoff.reported_agent_id is not None and bool(work_evidence), 'handoff_status': handoff.status,
             'reason': handoff.reason, 'valid_report': valid_report}

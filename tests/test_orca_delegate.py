@@ -121,6 +121,36 @@ class DelegateTestBase(unittest.TestCase):
 
 
 class DelegateFinishTests(DelegateTestBase):
+    def test_cli_masks_shared_summary_and_evidence(self):
+        private_values = (
+            "sk-syntheticOnly0123456789", "ghp_syntheticOnly0123456789",
+            "/Users/synthetic-person/private/check.txt",
+            "/home/synthetic-person/private/check.txt",
+            r"C:\Users\synthetic-person\private\check.txt",
+        )
+        text = "Synthetic check passed: " + " | ".join(private_values)
+        report = self.report(summary=text, evidence=[text])
+        original = Path(report).read_bytes()
+        result = subprocess.run(
+            [sys.executable, "-m", "agent_runtime", "delegate", "finish",
+             "--request", str(self.request_path), "--dispatch", "ctx_sample01",
+             "--report", report, "--orca", str(self.orca), "--cleanup", "keep"],
+            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)
+        self.assertTrue(output["accepted"])
+        self.assertTrue(output["valid_report"])
+        self.assertEqual(output["result"]["status"], "completed")
+        self.assertIn("Synthetic check passed", output["result"]["summary"])
+        self.assertIn("orca:dispatch:ctx_sample01", output["result"]["evidence"])
+        for value in private_values:
+            self.assertNotIn(value, result.stdout + result.stderr)
+        self.assertNotIn("synthetic-person", result.stdout + result.stderr)
+        self.assertEqual(output["result"]["summary"].count("[REDACTED]"), len(private_values))
+        self.assertEqual(output["result"]["evidence"][0], output["result"]["summary"])
+        self.assertEqual(Path(report).read_bytes(), original)
+
     def test_accepts_from_orca_facts_with_allow_listed_argv(self):
         output = finish(self.args())
         self.assertTrue(output["accepted"])

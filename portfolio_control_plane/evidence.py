@@ -13,6 +13,9 @@ from .contracts import validate_run_result
 
 
 _SECRET_PATTERNS = (
+    re.compile(r"(?i)\bsk-[A-Za-z0-9_-]+"),
+    re.compile(r"/(?:Users|home)/[^\s/]+(?:/[^\s\"<>]*)?"),
+    re.compile(r"(?i)[A-Z]:\\Users\\[^\s\\]+(?:\\[^\s\"<>]*)?"),
     re.compile(r"(?i)\b(?:xox[baprs]-|gh[pousr]_)[A-Za-z0-9_-]+"),
     re.compile(r"(?i)bearer\s+[A-Za-z0-9._-]+"),
 )
