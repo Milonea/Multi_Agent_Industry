@@ -108,8 +108,8 @@ class PortfolioContractTests(unittest.TestCase):
     def test_evidence_report_masks_shared_tokens_and_personal_paths(self) -> None:
         envelope = run_envelope()
         values = ("sk-syntheticOnly123", "ghp_syntheticOnly123",
-                  "/Users/synthetic-person/private.txt", "/home/synthetic-person/private.txt",
-                  r"C:\Users\synthetic-person\private.txt")
+                  "/Users/example-person/private.txt", "/home/example-person/private.txt",
+                  r"C:\Users\example-person\private.txt")
         envelope["result"]["rollback"] = " | ".join(values)
         report = EvidenceReport.from_envelope(envelope, agent="synthetic-agent")
         self.assertEqual(report.rollback, " | ".join(["[REDACTED]"] * len(values)))

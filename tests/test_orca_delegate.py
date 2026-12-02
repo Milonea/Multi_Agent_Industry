@@ -124,9 +124,9 @@ class DelegateFinishTests(DelegateTestBase):
     def test_cli_masks_shared_summary_and_evidence(self):
         private_values = (
             "sk-syntheticOnly0123456789", "ghp_syntheticOnly0123456789",
-            "/Users/synthetic-person/private/check.txt",
-            "/home/synthetic-person/private/check.txt",
-            r"C:\Users\synthetic-person\private\check.txt",
+            "/Users/example-person/private/check.txt",
+            "/home/example-person/private/check.txt",
+            r"C:\Users\example-person\private\check.txt",
         )
         text = "Synthetic check passed: " + " | ".join(private_values)
         report = self.report(summary=text, evidence=[text])
@@ -146,7 +146,7 @@ class DelegateFinishTests(DelegateTestBase):
         self.assertIn("orca:dispatch:ctx_sample01", output["result"]["evidence"])
         for value in private_values:
             self.assertNotIn(value, result.stdout + result.stderr)
-        self.assertNotIn("synthetic-person", result.stdout + result.stderr)
+        self.assertNotIn("example-person", result.stdout + result.stderr)
         self.assertEqual(output["result"]["summary"].count("[REDACTED]"), len(private_values))
         self.assertEqual(output["result"]["evidence"][0], output["result"]["summary"])
         self.assertEqual(Path(report).read_bytes(), original)
