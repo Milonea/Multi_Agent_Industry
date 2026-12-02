@@ -65,7 +65,8 @@ def map_result(request, receipt, registry, report=None):
     })
     # Apply the EvidenceReport sharing policy after validating the original evidence.
     result['summary'] = redact_text(result['summary'])
-    result['evidence'] = [redact_text(item) for item in result['evidence']]
+    # The final entry is the validated receipt identity appended above, not shared prose.
+    result['evidence'] = [redact_text(item) for item in result['evidence'][:-1]] + result['evidence'][-1:]
     return {'result': result, 'runtime_executed': receipt.get('runtime_executed') is True,
             'accepted': handoff.reported_agent_id is not None and bool(work_evidence), 'handoff_status': handoff.status,
             'reason': handoff.reason, 'valid_report': valid_report}

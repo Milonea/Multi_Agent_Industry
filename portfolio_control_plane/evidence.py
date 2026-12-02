@@ -13,9 +13,11 @@ from .contracts import validate_run_result
 
 
 _SECRET_PATTERNS = (
-    re.compile(r"(?i)\bsk-[A-Za-z0-9_-]+"),
-    re.compile(r"/(?:Users|home)/[^\s/]+(?:/[^\s\"<>]*)?"),
-    re.compile(r"(?i)[A-Z]:\\Users\\[^\s\\]+(?:\\[^\s\"<>]*)?"),
+    # Lowercase credential prefix, long body, and standalone text only.
+    # Typed dispatch references are identifiers, even when their id resembles a key.
+    re.compile(r"(?<![\w/.-])(?<!orca:dispatch:)sk-(?:proj-|svcacct-)?[A-Za-z0-9]{24,}\b(?![-_])"),
+    re.compile(r"(?<![^\s\"'=(\[])/(?:Users|home)/[^\s/]+(?:/[^\s\"<>]*)?"),
+    re.compile(r"(?i)(?<![^\s\"'=(\[])[A-Z]:\\Users\\[^\s\\]+(?:\\[^\s\"<>]*)?"),
     re.compile(r"(?i)\b(?:xox[baprs]-|gh[pousr]_)[A-Za-z0-9_-]+"),
     re.compile(r"(?i)bearer\s+[A-Za-z0-9._-]+"),
 )

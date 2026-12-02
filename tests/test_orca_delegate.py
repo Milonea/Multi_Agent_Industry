@@ -123,17 +123,23 @@ class DelegateTestBase(unittest.TestCase):
 class DelegateFinishTests(DelegateTestBase):
     def test_cli_masks_shared_summary_and_evidence(self):
         private_values = (
-            "sk-syntheticOnly0123456789", "ghp_syntheticOnly0123456789",
+            "sk-" + "Synthetic0123456789" * 2, "ghp_syntheticOnly0123456789",
             "/Users/example-person/private/check.txt",
             "/home/example-person/private/check.txt",
             r"C:\Users\example-person\private\check.txt",
         )
-        text = "Synthetic check passed: " + " | ".join(private_values)
+        dispatch_id = "sk-" + "Dispatch0123456789" * 2
+        record = settled_record()
+        record["dispatch"]["id"] = dispatch_id
+        self.respond(record)
+        public_values = ("SK-42", "docs/sk-guide.md", "https://example.org/home/guide",
+                         "orca:dispatch:" + dispatch_id)
+        text = "Synthetic check passed: " + " | ".join(private_values + public_values)
         report = self.report(summary=text, evidence=[text])
         original = Path(report).read_bytes()
         result = subprocess.run(
             [sys.executable, "-m", "agent_runtime", "delegate", "finish",
-             "--request", str(self.request_path), "--dispatch", "ctx_sample01",
+             "--request", str(self.request_path), "--dispatch", dispatch_id,
              "--report", report, "--orca", str(self.orca), "--cleanup", "keep"],
             cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False,
         )
@@ -143,7 +149,10 @@ class DelegateFinishTests(DelegateTestBase):
         self.assertTrue(output["valid_report"])
         self.assertEqual(output["result"]["status"], "completed")
         self.assertIn("Synthetic check passed", output["result"]["summary"])
-        self.assertIn("orca:dispatch:ctx_sample01", output["result"]["evidence"])
+        self.assertIn("orca:dispatch:" + dispatch_id, output["result"]["evidence"])
+        for value in public_values:
+            self.assertIn(value, output["result"]["summary"])
+            self.assertIn(value, output["result"]["evidence"][0])
         for value in private_values:
             self.assertNotIn(value, result.stdout + result.stderr)
         self.assertNotIn("example-person", result.stdout + result.stderr)

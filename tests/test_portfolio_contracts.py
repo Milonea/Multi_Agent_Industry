@@ -107,7 +107,7 @@ class PortfolioContractTests(unittest.TestCase):
 
     def test_evidence_report_masks_shared_tokens_and_personal_paths(self) -> None:
         envelope = run_envelope()
-        values = ("sk-syntheticOnly123", "ghp_syntheticOnly123",
+        values = ("sk-" + "Synthetic0123456789" * 2, "ghp_syntheticOnly123",
                   "/Users/example-person/private.txt", "/home/example-person/private.txt",
                   r"C:\Users\example-person\private.txt")
         envelope["result"]["rollback"] = " | ".join(values)
@@ -115,6 +115,17 @@ class PortfolioContractTests(unittest.TestCase):
         self.assertEqual(report.rollback, " | ".join(["[REDACTED]"] * len(values)))
         for value in values:
             self.assertNotIn(value, json.dumps(report.to_dict()))
+
+    def test_evidence_report_preserves_ids_relative_paths_and_urls(self) -> None:
+        envelope = run_envelope()
+        values = ("SK-42", "docs/sk-guide.md", "https://example.org/home/guide",
+                  "orca:dispatch:sk-" + "Dispatch0123456789" * 2,
+                  "docs/home/guide", "https://example.org/Users/guide",
+                  "SK-" + "Synthetic0123456789" * 2,
+                  "prefixsk-" + "Synthetic0123456789" * 2)
+        envelope["result"]["rollback"] = " | ".join(values)
+        report = EvidenceReport.from_envelope(envelope, agent="synthetic-agent")
+        self.assertEqual(report.rollback, envelope["result"]["rollback"])
 
     def test_all_schema_files_are_valid_json(self) -> None:
         schemas = list((ROOT / ".agents").rglob("*.schema.json"))
